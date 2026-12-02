@@ -1,6 +1,5 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { C, Avatar, Card, CountUp, Pill, pctColor, viewOf } from "@/components/ui";
@@ -9,7 +8,6 @@ import type { Person } from "@/lib/domain/access-types";
 
 /** One person, as a card: who, today, how complete, how they score. Used by People and by department pages. */
 export function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: () => void }) {
-  const reduce = useReducedMotion();
   const status = row.dayStatus;
   const v = status ? viewOf(status) : null;
   const bucket = bucketOf(status);
@@ -17,8 +15,7 @@ export function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: () => void
   const missing = row.missing.length;
   const pct = row.score.pct;
   return (
-    <motion.button onClick={onOpen} className="w-full text-left rounded-2xl p-6 h-full" style={{ background: C.surface, border: `1px solid ${C.border}`, boxShadow: "var(--shadow-xs), var(--shadow-sm)" }}
-      whileHover={reduce ? undefined : { y: -3, boxShadow: "0 8px 22px rgb(23 43 44 / 9%)" }} whileTap={reduce ? undefined : { scale: 0.995 }}
+    <button onClick={onOpen} className="lift-card w-full text-left rounded-2xl p-6 h-full" style={{ background: C.surface, border: `1px solid ${C.border}` }}
       aria-label={`Open ${row.name}'s profile`}>
       <div className="flex items-center gap-4">
         <Avatar name={row.name} size={40} />
@@ -46,7 +43,7 @@ export function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: () => void
         </div>
         <span className="text-[13px] font-medium inline-flex items-center gap-1.5" style={{ color: C.primary }}>Open profile <ArrowRight size={13} /></span>
       </div>
-    </motion.button>
+    </button>
   );
 }
 

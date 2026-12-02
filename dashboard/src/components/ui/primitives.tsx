@@ -33,20 +33,6 @@ export function RiseCard({ children, className = "", style, tone = "default" }: 
   );
 }
 
-/** A card that lifts a little under the pointer, for the ones that lead somewhere. */
-export function LiftCard({ children, className = "", style, ...rest }: {
-  children: React.ReactNode; className?: string; style?: React.CSSProperties;
-} & Omit<React.ComponentProps<typeof motion.button>, "children" | "style" | "className">) {
-  const reduce = useReducedMotion();
-  return (
-    <motion.button {...rest} className={`text-left rounded-2xl w-full h-full ${focusRing} ${className}`}
-      style={{ background: C.surface, border: `1px solid ${C.border}`, boxShadow: "var(--shadow-xs), var(--shadow-sm)", ...style }}
-      whileHover={reduce ? undefined : { y: -3, boxShadow: "0 8px 22px rgb(23 43 44 / 9%)" }} whileTap={reduce ? undefined : { scale: 0.995 }}>
-      {children}
-    </motion.button>
-  );
-}
-
 export function Pill({ children, color, bg, className = "" }: { children: React.ReactNode; color: string; bg: string; className?: string }) {
   return <span className={`inline-flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1 rounded-full ${className}`} style={{ color, background: bg }}>{children}</span>;
 }

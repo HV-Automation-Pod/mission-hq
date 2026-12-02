@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { animate, motion, useInView, useMotionValue, useReducedMotion, useTransform, type Variants } from "framer-motion";
-import { C, EASE } from "./theme";
+import { C, EASE, UPDATE_SECONDS } from "./theme";
 
 /**
  * Motion is a courtesy, never a dependency. Every animation here lands on its
@@ -37,9 +37,12 @@ export function CountUp({ value, format: fmt = (n: number) => String(Math.round(
   const reduce = useReducedMotion();
   const mv = useMotionValue(reduce ? value : 0);
   const text = useTransform(mv, (n) => fmt(n));
+  // The first count is an entrance. Later ones are a refresh, and move at the
+  // same short pace as the bars beside them.
+  const entered = useRef(false);
   useEffect(() => {
     if (reduce) { mv.set(value); return; }
-    const controls = animate(mv, value, { duration: 0.8, ease: EASE });
+    const controls = animate(mv, value, { duration: entered.current ? UPDATE_SECONDS : 0.8, ease: EASE, onComplete: () => { entered.current = true; } });
     return () => controls.stop();
     // `fmt` is a fresh closure every render and must not restart the count.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -55,11 +58,13 @@ export function GrowBar({ pct, color = C.primary, track = C.inset, height = 8, d
   const ref = useRef<HTMLDivElement>(null);
   const seen = useInView(ref, { once: true, margin: "0px 0px -10% 0px" });
   const width = `${Math.max(0, Math.min(100, pct))}%`;
+  const entered = useRef(false);
   return (
     <div ref={ref} className="rounded-full overflow-hidden" style={{ background: track, height }} role="presentation">
       <motion.div className="h-full rounded-full" style={{ background: color }}
         initial={reduce ? { width } : { width: 0 }} animate={{ width: reduce || seen ? width : 0 }}
-        transition={{ duration: 0.7, ease: EASE, delay }} />
+        transition={entered.current ? { duration: UPDATE_SECONDS, ease: EASE } : { duration: 0.7, ease: EASE, delay }}
+        onAnimationComplete={() => { if (seen) entered.current = true; }} />
     </div>
   );
 }

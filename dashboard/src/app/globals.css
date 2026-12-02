@@ -1180,3 +1180,23 @@ input, select {
   animation: poShimmer 1.6s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) { .po-shimmer { animation: none; background-image: none; } }
+
+/* A card that leads somewhere: a small rise and a soft shadow under the pointer.
+   CSS rather than framer-motion, which cannot blend from the `var()` shadows to
+   a literal one and drew the hover shadow fully opaque. The resting shadow is
+   here too, because an inline one would outrank the hover rule. */
+.lift-card {
+  box-shadow: var(--shadow-xs), var(--shadow-sm);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (hover: hover) {
+  .lift-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 1px 2px rgb(23 43 44 / 4%), 0 8px 20px rgb(23 43 44 / 7%);
+  }
+}
+.lift-card:active { transform: scale(0.995); }
+@media (prefers-reduced-motion: reduce) {
+  .lift-card { transition: box-shadow 200ms ease; }
+  .lift-card:hover, .lift-card:active { transform: none; }
+}

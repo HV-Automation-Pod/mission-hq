@@ -74,8 +74,8 @@ function TeamCard({ icon, name, a, foot, action, onOpen, delay = 0, people }: {
 }) {
   const n = people ?? a.people;
   return (
-    <button onClick={onOpen} className="w-full h-full text-left rounded-2xl p-7 transition-shadow hover:shadow-[0_8px_22px_rgb(23_43_44/9%)]"
-      style={{ background: C.surface, border: `1px solid ${C.border}`, boxShadow: "var(--shadow-xs), var(--shadow-sm)" }} aria-label={`${action} ${name}`}>
+    <button onClick={onOpen} className="lift-card w-full h-full text-left rounded-2xl p-7"
+      style={{ background: C.surface, border: `1px solid ${C.border}` }} aria-label={`${action} ${name}`}>
       <span style={{ color: C.primary }}>{icon}</span>
       <h2 className="text-[26px] font-semibold tracking-tight mt-5 leading-tight">{name}</h2>
       <p className="text-[13px] mt-3" style={{ color: C.muted }}>{plural(n, "person", "people")}</p>

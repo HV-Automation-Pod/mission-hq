@@ -70,6 +70,10 @@ export default function Dashboard() {
   }, [myView]);
 
   const loadedAt = useRef(0);
+  // Requests under way. The automatic refreshes stand down while there is one:
+  // coming back to a tab can fire the timer and the visibility handler together,
+  // and the screen would then update twice.
+  const inFlight = useRef(0);
   const apply = useCallback((data: ApiResponse) => {
     setEmployees(data.employees);
     setDates(data.dates);
@@ -92,6 +96,7 @@ export default function Dashboard() {
     if (!isRefresh) { try { if (localStorage.getItem("missionhq-role") === "admin") prefetchAdminData(); } catch { /* no hint */ } }
     if (quiet) setRefreshing(true); else setLoading(true);
     setError(null);
+    inFlight.current += 1;
     try {
       const data = await fetchAllData(days.current);
       apply(data);
@@ -106,21 +111,21 @@ export default function Dashboard() {
       const lostAccess = err instanceof ApiError && (err.status === 401 || err.status === 403);
       if (lostAccess) clearCache();
       if (!quiet || lostAccess) setError(err instanceof Error ? err.message : "Failed to load data");
-    } finally { setLoading(false); setRefreshing(false); }
+    } finally { inFlight.current -= 1; setLoading(false); setRefreshing(false); }
   }, [apply]);
 
   useEffect(() => { setMounted(true); loadData(); }, [loadData]);
   useEffect(() => {
     // A hidden tab has nobody looking at it; the visibility handler below
     // catches it up the moment it is shown again.
-    const interval = setInterval(() => { if (document.visibilityState === "visible") loadData(true); }, AUTO_REFRESH_INTERVAL);
+    const interval = setInterval(() => { if (document.visibilityState === "visible" && !inFlight.current) loadData(true); }, AUTO_REFRESH_INTERVAL);
     return () => clearInterval(interval);
   }, [loadData]);
 
   // Somebody answers in Slack and comes back to check: refresh when the tab
   // regains focus, instead of making them find a refresh button.
   useEffect(() => {
-    const onVisible = () => { if (document.visibilityState === "visible" && viewer && Date.now() - loadedAt.current > MIN_REFRESH_GAP) loadData(true); };
+    const onVisible = () => { if (document.visibilityState === "visible" && viewer && !inFlight.current && Date.now() - loadedAt.current > MIN_REFRESH_GAP) loadData(true); };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [viewer, loadData]);
