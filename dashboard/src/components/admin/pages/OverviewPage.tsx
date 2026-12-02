@@ -99,7 +99,7 @@ export default function OverviewPage() {
             <div className="flex h-[30px] gap-[3px] mt-8 [&>span:first-child>div]:rounded-l-[10px] [&>span:last-child>div]:rounded-r-[10px]" role="img"
               aria-label={SEGMENTS.map((s) => `${s.label} ${agg.mix[s.id]}`).join(", ")}>
               {SEGMENTS.filter((s) => agg.mix[s.id] > 0).map((s, i) => (
-                <Tooltip key={s.id} label={`${s.label}: ${agg.mix[s.id]}`} className="h-full min-w-[4px]" style={{ flexGrow: agg.mix[s.id], flexBasis: 0 }}>
+                <Tooltip key={s.id} label={`${s.label}: ${agg.mix[s.id]}`} className="h-full min-w-[4px] transition-[flex-grow] duration-[350ms] ease-out motion-reduce:transition-none" style={{ flexGrow: agg.mix[s.id], flexBasis: 0 }}>
                   <motion.div className="h-full w-full" style={{ background: s.color }}
                     initial={reduce ? false : { opacity: 0, scaleX: 0.6 }} animate={{ opacity: 1, scaleX: 1 }}
                     transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.1 + i * 0.05 }} />

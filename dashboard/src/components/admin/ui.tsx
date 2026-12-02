@@ -7,7 +7,6 @@
  */
 
 import { useMemo } from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import { AlertCircle, Inbox, RefreshCw } from "lucide-react";
 import { C, Button, CountUp, LinkButton, Select, focusRing } from "@/components/ui";
 import { useAdmin } from "./context";
@@ -91,7 +90,6 @@ export function Kpi({ label, value, sub, numeric, format, onClick, tone, valueNo
   label: string; value?: string | number; sub?: string; numeric?: number; format?: (n: number) => string; onClick?: () => void;
   tone?: "warn"; valueNode?: React.ReactNode;
 }) {
-  const reduce = useReducedMotion();
   const inner = (
     <>
       <div className="text-[13px]" style={{ color: C.text2 }}>{label}</div>
@@ -102,13 +100,12 @@ export function Kpi({ label, value, sub, numeric, format, onClick, tone, valueNo
     </>
   );
   const box = "rounded-2xl p-5 text-left w-full h-full";
-  const style = { background: C.surface, border: `1px solid ${C.border}`, boxShadow: "var(--shadow-xs), var(--shadow-sm)" };
+  const style = { background: C.surface, border: `1px solid ${C.border}` };
   return onClick ? (
-    <motion.button onClick={onClick} className={`${box} ${focusRing}`} style={style}
-      whileHover={reduce ? undefined : { y: -2, boxShadow: "0 6px 18px rgb(23 43 44 / 8%)" }} whileTap={reduce ? undefined : { scale: 0.99 }}>
+    <button onClick={onClick} className={`lift-card ${box} ${focusRing}`} style={style}>
       {inner}
-    </motion.button>
-  ) : <div className={box} style={style}>{inner}</div>;
+    </button>
+  ) : <div className={box} style={{ ...style, boxShadow: "var(--shadow-xs), var(--shadow-sm)" }}>{inner}</div>;
 }
 
 export function EmptyState({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {

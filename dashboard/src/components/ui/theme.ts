@@ -33,6 +33,8 @@ export const FONT = PETROL_VARS.fontFamily as string;
 
 /** The ease every motion in the app uses: quick out, soft in. */
 export const EASE = [0.22, 1, 0.36, 1] as const;
+/** How long a number or bar takes to move when refreshed data changes it. */
+export const UPDATE_SECONDS = 0.35;
 
 export function pctColor(pct: number | null): string {
   if (pct === null) return C.muted;
