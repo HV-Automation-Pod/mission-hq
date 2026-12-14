@@ -203,10 +203,11 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
               ))}
             </ul>
             {hrbpGroups.length > 1 && (
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3" style={{ background: C.inset }}>
-                <span className="text-[13px]" style={{ color: C.text2 }}>One message per HRBP, {namedCount} in all{hasNoHrbp ? ", and one for people with no HRBP on file" : ""}.</span>
+              <div className="mt-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl px-4 py-3" style={{ background: C.inset }}>
+                {/* The text gives way, not the button: it stays on the right and only stacks on a narrow screen. */}
+                <span className="text-[13px] min-w-0 sm:flex-1" style={{ color: C.text2 }}>One message per HRBP, {namedCount} in all{hasNoHrbp ? ", and one for people with no HRBP on file" : ""}.</span>
                 <Button disabled={sending !== null} aria-busy={sending === "hrbps"}
-                  onClick={() => void send("hrbps", hrbpGroups.map((g) => toReport(g.label, "hrbp", g.lines)))} className="!min-h-[40px] !px-4 !text-[13px] min-w-[200px] whitespace-nowrap">
+                  onClick={() => void send("hrbps", hrbpGroups.map((g) => toReport(g.label, "hrbp", g.lines)))} className="!min-h-[40px] !px-4 !text-[13px] min-w-[200px] whitespace-nowrap shrink-0">
                   {sending === "hrbps" ? <Spinner /> : <Send size={14} />} {sending === "hrbps" ? "Sending" : "Send all to my Slack"}
                 </Button>
               </div>
