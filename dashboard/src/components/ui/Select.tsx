@@ -33,7 +33,6 @@ export function Select({ value, onChange, options, label, hideLabel = false, cla
   const fid = id ?? auto;
   const listId = `${fid}-list`;
   const trigger = useRef<HTMLButtonElement>(null);
-  const searchBox = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -58,7 +57,9 @@ export function Select({ value, onChange, options, label, hideLabel = false, cla
     if (!open) return;
     listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [open, active, shown]);
-  useEffect(() => { if (open && showSearch) searchBox.current?.focus(); }, [open, showSearch]);
+  // The popover draws its content a moment after `open` flips, so the box may not exist yet when an effect runs.
+  // Focusing it when it appears (a stable ref callback: it runs on mount, not on every render) means typing works at once.
+  const searchRef = useCallback((el: HTMLInputElement | null) => { el?.focus({ preventScroll: true }); }, []);
   useEffect(() => setActive(0), [query]);
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -98,7 +99,7 @@ export function Select({ value, onChange, options, label, hideLabel = false, cla
           <div className="p-2 flex-shrink-0" style={{ borderBottom: `1px solid ${C.border}` }}>
             <div className="relative">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: C.muted }} />
-              <input ref={searchBox} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKey} placeholder="Search" autoComplete="off"
+              <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKey} placeholder="Search" autoComplete="off"
                 aria-label={`Search ${label}`} aria-controls={listId}
                 className={`w-full h-9 pl-9 pr-3 text-[13px] rounded-lg ${focusRing}`} style={{ background: C.inset, border: "1px solid transparent" }} />
             </div>

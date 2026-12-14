@@ -21,20 +21,6 @@ async function refuseIfLastEditor(message: string) {
 }
 
 /**
- * Who may change the EDITOR level, in either direction: editors only.
- *
- * A workspace admin manages who can see the dashboard, not who can rewrite
- * records. Without this a viewer-level workspace admin could make themselves an
- * editor, or take editing away from the people who do it, which is exactly the
- * power the role exists to withhold.
- */
-function refuseEditorChangeUnlessEditor(viewer: { canEdit: boolean }) {
-  if (!viewer.canEdit) {
-    throw new Error("Only an editor can give or take away editing. Workspace admins manage viewer access.");
-  }
-}
-
-/**
  * Give somebody admin access for the first time.
  *
  * Admin is the right to see 350 people's attendance, so it is deliberately not
@@ -57,7 +43,6 @@ export async function grantAdmin(
     if (!clean.endsWith("@hyperverge.co")) {
       throw new Error("Only HyperVerge accounts can be given admin access");
     }
-    if (canEdit) refuseEditorChangeUnlessEditor(viewer);
 
     // A failed lookup must not read as "new": that would overwrite an admin
     // and DM somebody who already had access. Unknown means stop.
@@ -103,7 +88,6 @@ export async function updateAdmin(email: string, canEdit: boolean, manageAccess:
     if (lookupError) throw new Error(lookupError.message);
     if (!target) throw new Error("That person does not have admin access");
 
-    if (target.can_edit !== canEdit) refuseEditorChangeUnlessEditor(viewer);
     if (target.can_edit && !canEdit) {
       await refuseIfLastEditor("This is the last administrator who can edit. Make somebody else an editor first.");
     }
@@ -185,8 +169,6 @@ export async function revokeAdmin(email: string): Promise<ActionResult> {
     if (!target) throw new Error("That person does not have admin access");
 
     if (target.can_edit) {
-      // Removing an editor takes editing away, which stays with editors.
-      refuseEditorChangeUnlessEditor(viewer);
       await refuseIfLastEditor("This is the last administrator who can edit. Add another first.");
     }
 

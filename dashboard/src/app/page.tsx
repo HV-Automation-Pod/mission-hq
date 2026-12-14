@@ -113,6 +113,11 @@ export default function Dashboard() {
       // be left looking at a stale screen, so drop it and say why.
       const lostAccess = err instanceof ApiError && (err.status === 401 || err.status === 403);
       if (lostAccess) clearCache();
+      // Signed out (the session ended): "Try again" cannot fix that, signing in can. Go there, and come back to this page.
+      if (err instanceof ApiError && err.status === 401) {
+        window.location.assign(`/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`);
+        return;
+      }
       if (!quiet || lostAccess) setError(err instanceof Error ? err.message : "Failed to load data");
     } finally { inFlight.current -= 1; setLoading(false); setRefreshing(false); }
   }, [apply]);

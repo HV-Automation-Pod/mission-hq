@@ -34,6 +34,8 @@ export type ReportPerson = {
   summary?: string;
   /** One person's report: a line per day, already worded ("Mon 8 Dec · Office"). */
   journey?: string[];
+  /** The same days by month, newest first, for the collapsible layout: a title ("December 2026"), that month's totals, and its lines. */
+  journeyMonths?: { label: string; summary: string; lines: string[] }[];
 };
 
 export type Report = {
@@ -154,8 +156,38 @@ function personHead(p: ReportPerson): string {
   return `*${esc(departmentsOf(p).join(", "))}* \u00b7 HRBP: ${esc(hrbps)}\n${esc(total)}`;
 }
 
+/**
+ * One person's report as a single message: a collapsible section per month, newest first, the latest one open.
+ * The month's totals sit in its title, so the whole picture reads without opening anything.
+ */
+function personWithMonths(report: Report, ctx: Context): Posted {
+  const p = report.people[0];
+  const months = p.journeyMonths ?? [];
+  const headline = `Attendance report \u00b7 ${report.title}`;
+  const blocks: unknown[] = [
+    { type: "header", text: { type: "plain_text", text: headline.slice(0, 150) } },
+    { type: "section", text: { type: "mrkdwn", text: `*${esc(ctx.period)}* \u00b7 ${esc(ctx.scope)}` } },
+    { type: "section", text: { type: "mrkdwn", text: personHead(p) } },
+  ];
+  months.forEach((m, i) => {
+    const sections = chunk(null, m.lines.map((l) => `\u2022 ${esc(l)}`));
+    blocks.push({
+      type: "container",
+      title: { type: "plain_text", text: m.label.slice(0, 150) },
+      subtitle: { type: "plain_text", text: m.summary.slice(0, 150) },
+      is_collapsible: true,
+      default_collapsed: i > 0,
+      child_blocks: (sections.length ? sections : ["No days to show."]).slice(0, 10).map((text) => ({ type: "section", text: { type: "mrkdwn", text } })),
+    });
+  });
+  if (!months.length) blocks.push({ type: "section", text: { type: "mrkdwn", text: "No days to show in this period." } });
+  blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "Sent from the MissionHQ dashboard" }] });
+  return { text: `${headline}: ${ctx.period}. ${p.summary ?? plural(p.days, "unanswered day")}.`, blocks: blocks.slice(0, 50) };
+}
+
 /** The report as one or more top-level messages, each forwardable on its own. */
 export function buildMessages(report: Report, ctx: Context): Posted[] {
+  if (report.kind === "person" && report.people[0]?.journeyMonths?.length) return [personWithMonths(report, ctx)];
   const people = report.people.length;
   const days = report.people.reduce((n, p) => n + p.days, 0);
   const departments = new Set(report.people.flatMap(departmentsOf)).size;

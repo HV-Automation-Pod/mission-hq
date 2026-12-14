@@ -11,6 +11,8 @@ export type ReportPerson = {
   summary?: string;
   /** One person's report: a line per day, already worded ("Mon 8 Dec · Office"). */
   journey?: string[];
+  /** The same days by month, newest first, for the collapsible layout: a title ("December 2026"), that month's totals, and its lines. */
+  journeyMonths?: { label: string; summary: string; lines: string[] }[];
 };
 
 export type SlackReport = {

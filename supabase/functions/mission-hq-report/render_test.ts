@@ -86,3 +86,21 @@ Deno.test("one person: who they are, how their days add up, then a line per day"
   assert(!t.includes("People to follow up"));
   assert(texts({ title: "Asha Rao", kind: "person", people: [person({ journey: [] })] }).includes("No days to show"));
 });
+
+Deno.test("one person with months: a collapsible section per month, newest first, only the latest open", () => {
+  const r: Report = { title: "Asha Rao", kind: "person", people: [person({
+    summary: "Office 2 · Not answered 1",
+    journeyMonths: [
+      { label: "December 2026", summary: "Office 1 · Not answered 1", lines: ["Mon 7 Dec · Office", "Tue 8 Dec · Not answered"] },
+      { label: "November 2026", summary: "Office 1", lines: ["Mon 2 Nov · Office"] },
+    ],
+  })] };
+  const ms = buildMessages(r, ctx);
+  assertEquals(ms.length, 1);
+  const cs = (ms[0].blocks as any[]).filter((b) => b.type === "container");
+  assertEquals(cs.map((c) => c.title.text), ["December 2026", "November 2026"]);
+  assertEquals(cs.map((c) => c.default_collapsed), [false, true]);
+  assert(cs.every((c) => c.is_collapsible && c.child_blocks.length >= 1 && c.child_blocks.length <= 10));
+  assert(JSON.stringify(cs[0]).includes("• Tue 8 Dec · Not answered"));
+  assert(ms[0].blocks.length <= 50);
+});

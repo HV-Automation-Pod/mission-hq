@@ -28,6 +28,9 @@ function clean(report: SlackReport): SlackReport {
       days: Math.max(0, Math.round(Number(p.days) || 0)), detail: clip(p.detail, 200),
       ...(p.summary ? { summary: clip(p.summary, 200) } : {}),
       ...(Array.isArray(p.journey) ? { journey: p.journey.slice(0, 400).map((j) => clip(j, 80)) } : {}),
+      ...(Array.isArray(p.journeyMonths) ? { journeyMonths: p.journeyMonths.slice(0, 40).map((m) => ({
+        label: clip(m.label, 60), summary: clip(m.summary, 140), lines: (m.lines ?? []).slice(0, 40).map((j) => clip(j, 80)),
+      })) } : {}),
     })),
   };
 }

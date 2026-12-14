@@ -35,8 +35,8 @@ type Line = {
   days: string[];
   /** Every asked day in the period by what was answered, with the unanswered ones as "Not answered". */
   tally: [string, number][];
-  /** One worded line per day, for a single person's report. */
-  journeyAll: string[]; journeyPending: string[];
+  /** Every asked day in the period, oldest first, for a single person's report. */
+  daysAll: { day: string; status: string }[];
 };
 
 const NOT_ANSWERED = "Not answered";
@@ -75,6 +75,22 @@ function download(filename: string, lines: Line[], hrbpName: (ids: string[]) => 
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** A person's days as lines, and by month (newest first) for the collapsible layout. Only the unanswered ones when that is what was asked for. */
+function personDays(l: Line, cover: Cover) {
+  const shown = cover === "full" ? l.daysAll : l.daysAll.filter((d) => d.status === NOT_ANSWERED);
+  const text = (d: { day: string; status: string }) => `${format(parseISO(d.day), "EEE d MMM")} \u00b7 ${d.status}`;
+  const byMonth = new Map<string, { day: string; status: string }[]>();
+  for (const d of shown) byMonth.set(d.day.slice(0, 7), [...(byMonth.get(d.day.slice(0, 7)) ?? []), d]);
+  return {
+    journey: shown.map(text),
+    journeyMonths: [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([ym, ds]) => {
+      const tally = new Map<string, number>();
+      for (const d of ds) tally.set(d.status, (tally.get(d.status) ?? 0) + 1);
+      return { label: format(parseISO(`${ym}-01`), "MMMM yyyy"), summary: summaryOf([...tally.entries()]), lines: ds.map(text) };
+    }),
+  };
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "report";
@@ -133,16 +149,13 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
       const days = r.missing.filter((d) => d >= period.from && d <= period.to);
 
       const tally = new Map<string, number>();
-      const journeyAll: string[] = [];
-      const journeyPending: string[] = [];
+      const daysAll: { day: string; status: string }[] = [];
       for (const d of countedDates(r.employee, inPeriod, today)) {
         const status = r.employee.statuses[d];
         if (!status) continue; // not asked that day
         const label = status === "Pending" ? NOT_ANSWERED : status;
         tally.set(label, (tally.get(label) ?? 0) + 1);
-        const line = `${format(parseISO(d), "EEE d MMM")} · ${label}`;
-        journeyAll.push(line);
-        if (status === "Pending") journeyPending.push(line);
+        daysAll.push({ day: d, status: label });
       }
 
       // "Days not answered" lists only people who owe one; "full attendance" lists everyone asked. A picked person is always shown.
@@ -153,7 +166,7 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
         hrbpIds: info?.hrbps ?? [],
         department: r.employee.department || "",
         name: left ? `${r.name} (left)` : r.name,
-        days, tally: [...tally.entries()], journeyAll, journeyPending,
+        days, tally: [...tally.entries()], daysAll,
         cells: [
           left ? `${r.name} (left)` : r.name, r.employee.email, r.person?.emp_id ?? "", r.employee.department || "", r.site,
           days.length, formatDays(days), r.score.prompted, r.score.pct ?? "",
@@ -180,7 +193,7 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
     people: lines.map((l) => ({
       name: l.name, department: l.department, hrbps: l.hrbpIds.map((id) => hrbpLabel(id)), days: l.days.length, detail: detailOf(l.days),
       ...(cover === "full" ? { summary: summaryOf(l.tally) } : {}),
-      ...(kind === "person" ? { journey: cover === "full" ? l.journeyAll : l.journeyPending } : {}),
+      ...(kind === "person" ? personDays(l, cover) : {}),
     })),
   });
 
