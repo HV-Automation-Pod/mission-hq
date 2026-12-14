@@ -180,7 +180,8 @@ export type AdminCtx = {
     /** Nothing earlier exists, so there is nothing more to load. */
     full: boolean; loading: boolean;
     /** Three more months, or everything when asked. */
-    load: (all?: boolean) => Promise<void>;
+    /** Resolves true once they are in, false if it failed (the admin has already been told). */
+    load: (all?: boolean) => Promise<boolean>;
     /** How many days back were asked for. */
     days: number;
   };

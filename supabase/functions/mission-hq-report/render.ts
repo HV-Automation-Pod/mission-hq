@@ -43,7 +43,7 @@ export type Report = {
   people: ReportPerson[];
 };
 
-export type Context = { period: string; scope: string; /** Add the dates after each person's count. Off by default: the list is shorter without them. */ dates?: boolean };
+export type Context = { period: string; scope: string; /** Add the dates after each person's count. Off by default: the list is shorter without them. */ dates?: boolean; /** List people under their department (the default). Off: one plain list with no departments. */ group?: boolean };
 export type Posted = { text: string; blocks: unknown[] };
 
 const NO_DEPARTMENT = "No department on file";
@@ -69,10 +69,11 @@ const hrbpsOf = (p: ReportPerson) => ((p.hrbps ?? []).length ? p.hrbps : [NO_HRB
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
 const count = (people: number, days: number) => `${plural(people, "person", "people")} · ${plural(days, "day")}`;
 
+/** One person's line. Their department is the heading above it (or left out), so it is not repeated here. */
 const row = (p: ReportPerson, dates: boolean) =>
   p.summary
-    ? `• *${esc(p.name)}* · ${esc(departmentsOf(p).join(", "))} · ${esc(p.summary)}${dates && p.detail ? ` (not answered: ${esc(p.detail)})` : ""}`
-    : `• *${esc(p.name)}* · ${esc(departmentsOf(p).join(", "))} · ${p.days} ${p.days === 1 ? "day" : "days"}${dates && p.detail ? ` (${esc(p.detail)})` : ""}`;
+    ? `\u2022 *${esc(p.name)}* \u00b7 ${esc(p.summary)}${dates && p.detail ? ` (not answered: ${esc(p.detail)})` : ""}`
+    : `\u2022 *${esc(p.name)}* \u00b7 ${p.days} ${p.days === 1 ? "day" : "days"}${dates && p.detail ? ` (${esc(p.detail)})` : ""}`;
 
 /** One person's days as text, split where it would pass a section's limit. */
 function journeyUnits(p: ReportPerson): string[] {
@@ -97,12 +98,11 @@ function byHrbp(people: ReportPerson[]): [string, ReportPerson[]][] {
   return [...by.entries()].sort((a, b) => Number(a[0] === NO_HRBP) - Number(b[0] === NO_HRBP) || a[0].localeCompare(b[0]));
 }
 
-/** A heading and its people as text, split where it would pass a section's limit. */
-function listUnits(heading: string | null, people: ReportPerson[], dates: boolean): string[] {
+/** Lines under a heading as text, split where they would pass a section's limit. */
+function chunk(heading: string | null, lines: string[]): string[] {
   const out: string[] = [];
   let cur = heading ?? "";
-  for (const p of byDays(people)) {
-    const line = row(p, dates);
+  for (const line of lines) {
     if (cur && cur.length + line.length + 1 > SECTION_MAX) { out.push(cur); cur = heading ? `${heading} (continued)` : ""; }
     cur += (cur ? "\n" : "") + line;
   }
@@ -110,12 +110,41 @@ function listUnits(heading: string | null, people: ReportPerson[], dates: boolea
   return out;
 }
 
+/** Fold texts together up to the character limit, so a few small ones share one block. */
+function pack(parts: string[], sep = "\n\n"): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const u of parts) {
+    if (cur && cur.length + u.length + sep.length > SECTION_MAX) { out.push(cur); cur = ""; }
+    cur += (cur ? sep : "") + u;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** People under each of their departments (a person in two is under both), "no department" last. */
+function byDepartment(people: ReportPerson[]): { department: string; people: ReportPerson[]; days: number }[] {
+  const map = new Map<string, ReportPerson[]>();
+  for (const p of people) for (const key of departmentsOf(p)) map.set(key, [...(map.get(key) ?? []), p]);
+  return [...map.entries()]
+    .map(([department, ps]) => ({ department, people: byDays(ps), days: ps.reduce((n, p) => n + p.days, 0) }))
+    .sort((a, b) => Number(a.department === NO_DEPARTMENT) - Number(b.department === NO_DEPARTMENT) || b.days - a.days || a.department.localeCompare(b.department));
+}
+
+/** One list of people: under a heading per department, or plain. Returns texts ready to pack. */
+function listUnits(people: ReportPerson[], dates: boolean, group: boolean): string[] {
+  if (!group) return chunk(null, byDays(people).map((p) => row(p, dates)));
+  return byDepartment(people).flatMap((g) => chunk(`*${esc(g.department)}* \u00b7 ${count(g.people.length, g.days)}`, g.people.map((p) => row(p, dates))));
+}
+
 /** Everyone, as one list (an HRBP's report) or one list per HRBP (an everyone report). */
-function listBlocks(report: Report, dates: boolean): string[] {
+function listBlocks(report: Report, dates: boolean, group: boolean): string[] {
   if (report.kind === "person") return report.people[0] ? journeyUnits(report.people[0]) : [];
-  if (report.kind === "hrbp") return listUnits(null, report.people, dates);
-  return byHrbp(report.people).flatMap(([hrbp, ps]) =>
-    listUnits(`:busts_in_silhouette: *HRBP: ${esc(hrbp)}* · ${count(ps.length, ps.reduce((n, p) => n + p.days, 0))}`, ps, dates));
+  if (report.kind === "hrbp") return pack(listUnits(report.people, dates, group));
+  return pack(byHrbp(report.people).flatMap(([hrbp, ps]) => [
+    `:busts_in_silhouette: *HRBP: ${esc(hrbp)}* \u00b7 ${count(ps.length, ps.reduce((n, p) => n + p.days, 0))}`,
+    ...listUnits(ps, dates, group),
+  ]));
 }
 
 /** Who the person is and how their days add up, above their day-by-day list. */
@@ -131,7 +160,8 @@ export function buildMessages(report: Report, ctx: Context): Posted[] {
   const days = report.people.reduce((n, p) => n + p.days, 0);
   const departments = new Set(report.people.flatMap(departmentsOf)).size;
 
-  const lists = listBlocks(report, ctx.dates === true);
+  const group = ctx.group !== false;
+  const lists = listBlocks(report, ctx.dates === true, group);
 
   // The first message carries a header, the period and the totals; the rest a header, the period and a footer.
   const FIRST = 3 + 1; // header, period, totals, footer
@@ -169,9 +199,15 @@ export function buildMessages(report: Report, ctx: Context): Posted[] {
     }
 
     for (const text of page) blocks.push({ type: "section", text: { type: "mrkdwn", text } });
-    // A person under two HRBPs is listed under each, so the groups can add up to more than the total; say so once.
-    if (i === 0 && report.kind === "all" && report.people.some((p) => hrbpsOf(p).length > 1)) {
-      blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "People with more than one HRBP are listed under each, so the groups can add up to more than the total." }] });
+    // A person under two HRBPs, or in two departments, is listed under each, so the groups can add up to more than the total; say so once.
+    if (i === 0) {
+      const notes: string[] = [];
+      if (report.kind === "all" && report.people.some((p) => hrbpsOf(p).length > 1)) notes.push("People with more than one HRBP are listed under each");
+      if (group && report.kind !== "person" && report.people.some((p) => departmentsOf(p).length > 1)) notes.push("people in more than one department are listed under each");
+      if (notes.length) {
+        const text = notes.join("; ").replace(/^./, (c) => c.toUpperCase());
+        blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: `${text}, so the groups can add up to more than the total.` }] });
+      }
     }
     blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "Sent from the MissionHQ dashboard" }] });
 

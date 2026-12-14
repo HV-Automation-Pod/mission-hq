@@ -35,7 +35,7 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
   /** Everything in one go, for when three months at a time would be a chore. */
-  onLoadAll: () => void;
+  onLoadAll: () => Promise<boolean>;
   className?: string;
 }) {
   const fid = useId();
@@ -212,7 +212,7 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
           {canLoadEarlier && (
             <div className="py-2 border-t" style={{ borderColor: C.border }}>
               {([["more", "Load 3 earlier months", onLoadEarlier], ["all", "Load all time", onLoadAll]] as const).map(([id, label, run]) => (
-                <button key={id} type="button" onClick={() => { setLoadingWhich(id); run(); }} disabled={loadingEarlier}
+                <button key={id} type="button" onClick={async () => { setLoadingWhich(id); const ok = await run(); if (id === "all" && ok) close(); }} disabled={loadingEarlier}
                   className={`mx-1.5 px-3 h-9 flex items-center gap-2 rounded-lg text-[13px] text-left hover:bg-[#EEF3F1] disabled:opacity-60 ${focusRing}`}
                   style={{ width: "calc(100% - 12px)", color: C.primary }}>
                   <span className="truncate">{loadingEarlier && loadingWhich === id ? "Loading…" : label}</span>

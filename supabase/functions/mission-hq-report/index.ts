@@ -32,6 +32,7 @@ type Body = {
   period: string;
   scope: string;
   dates?: boolean;
+  group?: boolean;
   reports: Report[];
 };
 
@@ -91,7 +92,7 @@ async function handle(request: Request): Promise<Response> {
   // A precondition on the person's side, not a fault in the system: they are told, the engineers are not paged.
   if (!userId) return Response.json({ ok: false, reason: "no active Slack account for your address" });
 
-  const ctx: Context = { period: String(body.period || ""), scope: String(body.scope || ""), dates: body.dates === true };
+  const ctx: Context = { period: String(body.period || ""), scope: String(body.scope || ""), dates: body.dates === true, group: body.group !== false };
 
   const results: { title: string; ok: boolean; messages?: number; reason?: string }[] = [];
   for (const report of body.reports) {

@@ -59,6 +59,7 @@ export async function sendReportToSlack(input: SlackReportRequest): Promise<Acti
           period: clip(input.period, 80),
           scope: clip(input.scope, 200),
           dates: input.dates === true,
+          group: input.group !== false,
           reports: input.reports.map(clean),
         }),
         signal: AbortSignal.timeout(150_000),

@@ -102,8 +102,8 @@ export default function AdminApp({ employees, dates, viewer: viewerProp, statusO
 
   const loadHistory = useCallback(async (all = false) => {
     setLoadingHistory(true);
-    try { await onLoadHistory(all); notify(all ? "All earlier months loaded" : "Earlier months loaded"); }
-    catch { notify("Earlier months could not be loaded. Try again.", "error"); }
+    try { await onLoadHistory(all); notify(all ? "All earlier months loaded" : "Earlier months loaded"); return true; }
+    catch { notify("Earlier months could not be loaded. Try again.", "error"); return false; }
     finally { setLoadingHistory(false); }
   }, [onLoadHistory, notify]);
 

@@ -13,12 +13,23 @@ Deno.test("nobody to follow up: one message that says so", () => {
   assert(texts({ title: "x", kind: "hrbp", people: [] }).includes("Nothing to follow up"));
 });
 
-Deno.test("short by default: name, departments and day count, no dates", () => {
+Deno.test("grouped by department by default: a heading per department, lines without it", () => {
   const t = texts({ title: "Chinmaya B", kind: "hrbp", people: [person({ department: "People & Culture, FLG", days: 3 }), person({ name: "Bo Li", department: "Legal", days: 1 })] });
-  assert(t.includes("• *Asha Rao* · People &amp; Culture, FLG · 3 days"));
-  assert(t.includes("• *Bo Li* · Legal · 1 day"));
+  assert(t.includes("*People &amp; Culture* · 1 person · 3 days"));
+  assert(t.includes("*FLG* · 1 person · 3 days") && t.includes("*Legal* · 1 person · 1 day"));
+  assert(t.includes("• *Asha Rao* · 3 days") && t.includes("• *Bo Li* · 1 day"));
+  assert(!t.includes("Culture, FLG"), "the raw comma-joined string is never a heading");
   assert(!t.includes("10 and 11 December"), "no dates unless asked");
   assert(t.includes("*2 people · 4 days*"), "one totals line, a person counted once");
+  assert(t.includes("more than one department"), "says so once when somebody is under two");
+});
+
+Deno.test("ungrouped: one plain list with no department anywhere", () => {
+  const r: Report = { title: "x", kind: "hrbp", people: [person({ department: "Legal, Finance", days: 2 })] };
+  const t = buildMessages(r, { ...ctx, group: false }).flatMap((m) => (m.blocks as any[]).map((b) => b.text?.text ?? "")).join("\n");
+  assert(t.includes("• *Asha Rao* · 2 days"));
+  assert(!t.includes("Legal") && !t.includes("Finance"), "no department named anywhere");
+  assert(!t.includes("more than one department"));
 });
 
 Deno.test("dates are added when asked for", () => {
@@ -62,7 +73,7 @@ Deno.test("an older payload with no hrbps still renders", () => {
 
 Deno.test("full attendance: each line carries the split of days, not just a count", () => {
   const t = texts({ title: "x", kind: "hrbp", people: [person({ summary: "Office 12 · Home 3 · Not answered 2" })] });
-  assert(t.includes("• *Asha Rao* · Engineering · Office 12 · Home 3 · Not answered 2"));
+  assert(t.includes("• *Asha Rao* · Office 12 · Home 3 · Not answered 2"));
 });
 
 Deno.test("one person: who they are, how their days add up, then a line per day", () => {

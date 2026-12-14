@@ -20,4 +20,4 @@ export type SlackReport = {
   people: ReportPerson[];
 };
 
-export type SlackReportRequest = { period: string; scope: string; /** Show the dates after each person's count. */ dates?: boolean; reports: SlackReport[] };
+export type SlackReportRequest = { period: string; scope: string; /** Show the dates after each person's count. */ dates?: boolean; /** Under a heading per department (the default). */ group?: boolean; reports: SlackReport[] };

@@ -91,6 +91,8 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
   const [everyone, setEveryone] = useState(false);
   const [leavers, setLeavers] = useState(false);
   const [dates, setDates] = useState(false);
+  // On by default: each department once as a heading, rather than repeated on every line.
+  const [group, setGroup] = useState(true);
   // The choices, in the order they are asked: who, what to show, and how to send it.
   const [person, setPerson] = useState("");
   const [cover, setCover] = useState<Cover>("pending");
@@ -184,7 +186,7 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
 
   const send = async (key: string, reports: SlackReport[]) => {
     setSending(key); setSlackNote(null);
-    const result = await sendReportToSlack({ period: period.label, scope: `${filters} · ${cover === "full" ? "Full attendance" : "Days not answered"}`, dates: dates && !who, reports });
+    const result = await sendReportToSlack({ period: period.label, scope: `${filters} · ${cover === "full" ? "Full attendance" : "Days not answered"}`, dates: dates && !who, group, reports });
     setSending(null);
     if (!result.ok) { setSlackNote({ tone: "error", text: result.error }); notify(result.error, "error"); return; }
     const failed = (result.failed as string[] | undefined) ?? [];
@@ -243,6 +245,7 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
         <span className="text-[13px]" style={{ color: C.muted }}>Also include</span>
         {CSV_ENABLED && <Chip on={everyone} onToggle={() => setEveryone((v) => !v)} label="People with nothing outstanding" hint="Off: only people with unanswered days in this period." />}
         {!who && <Chip on={leavers} onToggle={() => setLeavers((v) => !v)} label="People who have left" hint="Off: leavers are never asked, so they are left out." />}
+        {!who && <Chip on={group} onToggle={() => setGroup((v) => !v)} label="Group by department" hint="On: people are listed under their department. Off: one plain list with no departments." />}
         {!who && <Chip on={dates} onToggle={() => setDates((v) => !v)} align="end" label="The dates" hint="Adds the dates of the days not answered after each name. Off keeps the message short." />}
         {who && <span className="text-[13px]" style={{ color: C.text2 }}>This report lists the person&apos;s days one by one.</span>}
       </div>

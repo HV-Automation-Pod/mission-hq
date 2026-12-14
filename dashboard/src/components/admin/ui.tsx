@@ -83,7 +83,12 @@ export function FilterBar({ scope, showPeriod = true, leading, compact = false }
         // Asking for more is one click, and then the calendar and every earlier month open up.
         <PeriodPicker className={compact ? "min-w-0" : "w-[290px]"} period={scope.period} periods={scope.periods} min={scope.earliest ?? scope.today} today={scope.today}
           onChange={(key) => setFilter({ period: key })}
-          canLoadEarlier={!history.full} loadingEarlier={history.loading} onLoadEarlier={() => void history.load()} onLoadAll={() => void history.load(true)} />
+          canLoadEarlier={!history.full} loadingEarlier={history.loading} onLoadEarlier={() => void history.load()} onLoadAll={async () => {
+            // Asking for everything also means looking at everything: apply the "All time" period once it is in.
+            const ok = await history.load(true);
+            if (ok) setFilter({ period: "all" });
+            return ok;
+          }} />
       )}
       <Select label="Department" hideLabel className={compact ? "min-w-0" : "w-[220px]"} value={route.dept} onChange={(v) => setFilter({ dept: v })}
         options={[{ value: ALL, label: "All departments" }, ...scope.depts.map((d) => ({ value: d, label: d }))]} />

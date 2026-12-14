@@ -18,7 +18,7 @@ import { useAdmin } from "./context";
  * without competing with the page's own heading.
  */
 export function HistoryNote() {
-  const { history, dates, route } = useAdmin();
+  const { history, dates, route, setFilter } = useAdmin();
   // Which button was pressed, so only that one says it is loading while the other waits, disabled.
   const [which, setWhich] = useState<"more" | "all" | null>(null);
   const since = earliestOf(dates);
@@ -45,7 +45,7 @@ export function HistoryNote() {
           <Button variant="outline" style={small} disabled={history.loading} onClick={() => { setWhich("more"); void history.load(); }}>
             {history.loading && which === "more" ? "Loading…" : "Load 3 more months"}
           </Button>
-          <Button variant="outline" style={small} disabled={history.loading} onClick={() => { setWhich("all"); void history.load(true); }}>
+          <Button variant="outline" style={small} disabled={history.loading} onClick={() => { setWhich("all"); void history.load(true).then((ok) => { if (ok) setFilter({ period: "all" }); }); }}>
             {history.loading && which === "all" ? "Loading…" : "Load all time"}
           </Button>
         </>
