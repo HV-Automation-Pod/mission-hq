@@ -41,5 +41,11 @@ verify_jwt = false
 [functions.mission-hq-access]
 verify_jwt = false
 
+[functions.mission-hq-alert]
+verify_jwt = false
+
+[functions.mission-hq-report]
+verify_jwt = false
+
 [functions.mission-hq-answer-sync]
 verify_jwt = false

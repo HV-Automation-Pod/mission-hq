@@ -11,8 +11,9 @@ public; `supabase link` reads it from `supabase/.temp/`, and `vercel env pull`
 has it too.
 
 1. **`supabase/migrations/`** — the schema. 44 migrations.
-2. **`supabase/functions/`** — 9 Edge Functions. Eight are scheduled by pg_cron;
-   `mission-hq` is the Slack webhook.
+2. **`supabase/functions/`** — 11 Edge Functions. Eight are scheduled by pg_cron;
+   `mission-hq` is the Slack webhook; `mission-hq-access`, `mission-hq-report` and
+   `mission-hq-alert` are called by the dashboard.
 3. **`dashboard/`** — Next.js 16 dashboard (TypeScript, Tailwind, Recharts),
    with authentication and an admin surface.
 
@@ -111,6 +112,8 @@ schema is the sum of those files, so:
 | `mission-hq-directory` | 08:30 — deactivated Slack accounts, and the Managers roster from its channel |
 | `mission-hq-summary` | 10:10 daily, acts only on the 1st and the 16th |
 | `mission-hq-access` | DMs somebody that they have been granted dashboard access |
+| `mission-hq-report` | DMs the signed-in admin an attendance report (everyone, or one per HRBP) as forwardable Slack messages. The recipient comes from the session, never the request |
+| `mission-hq-alert` | Lets the dashboard raise an alert in the admin alerts channel when a function it called could not report its own failure |
 
 `_shared/` holds the four things every function needs: `pg.ts` (PostgREST
 against the `mission-hq` schema), `auth.ts` (`denyUnlessScheduler`), `slack.ts`
