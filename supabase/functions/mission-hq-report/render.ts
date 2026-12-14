@@ -93,13 +93,6 @@ function journeyUnits(p: ReportPerson): string[] {
 
 const byDays = (people: ReportPerson[]) => [...people].sort((a, b) => b.days - a.days || a.name.localeCompare(b.name));
 
-/** People under each of their HRBPs (a person with two is under both), "no HRBP" last. */
-function byHrbp(people: ReportPerson[]): [string, ReportPerson[]][] {
-  const by = new Map<string, ReportPerson[]>();
-  for (const p of people) for (const key of hrbpsOf(p)) by.set(key, [...(by.get(key) ?? []), p]);
-  return [...by.entries()].sort((a, b) => Number(a[0] === NO_HRBP) - Number(b[0] === NO_HRBP) || a[0].localeCompare(b[0]));
-}
-
 /** Lines under a heading as text, split where they would pass a section's limit. */
 function chunk(heading: string | null, lines: string[]): string[] {
   const out: string[] = [];
@@ -142,11 +135,9 @@ function listUnits(people: ReportPerson[], dates: boolean, group: boolean): stri
 /** Everyone, as one list (an HRBP's report) or one list per HRBP (an everyone report). */
 function listBlocks(report: Report, dates: boolean, group: boolean): string[] {
   if (report.kind === "person") return report.people[0] ? journeyUnits(report.people[0]) : [];
-  if (report.kind === "hrbp") return pack(listUnits(report.people, dates, group));
-  return pack(byHrbp(report.people).flatMap(([hrbp, ps]) => [
-    `:busts_in_silhouette: *HRBP: ${esc(hrbp)}* \u00b7 ${count(ps.length, ps.reduce((n, p) => n + p.days, 0))}`,
-    ...listUnits(ps, dates, group),
-  ]));
+  // "One message" and a single HRBP's message look the same: everyone once, by department. HRBPs only
+  // matter when the admin asks for one message per HRBP, and then each is its own report.
+  return pack(listUnits(report.people, dates, group));
 }
 
 /** Who the person is and how their days add up, above their day-by-day list. */
@@ -234,7 +225,6 @@ export function buildMessages(report: Report, ctx: Context): Posted[] {
     // A person under two HRBPs, or in two departments, is listed under each, so the groups can add up to more than the total; say so once.
     if (i === 0) {
       const notes: string[] = [];
-      if (report.kind === "all" && report.people.some((p) => hrbpsOf(p).length > 1)) notes.push("People with more than one HRBP are listed under each");
       if (group && report.kind !== "person" && report.people.some((p) => departmentsOf(p).length > 1)) notes.push("people in more than one department are listed under each");
       if (notes.length) {
         const text = notes.join("; ").replace(/^./, (c) => c.toUpperCase());

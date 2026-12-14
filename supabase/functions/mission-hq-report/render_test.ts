@@ -38,12 +38,12 @@ Deno.test("dates are added when asked for", () => {
   assert(on.includes("2 days (10 and 11 December)"));
 });
 
-Deno.test("an everyone report: two HRBPs are two groups, never an 'A / B' group", () => {
-  const r: Report = { title: "Everyone", kind: "all", people: [person({ hrbps: ["Aakanksha C", "Chinmaya B"] }), person({ name: "Bo Li", hrbps: [] })] };
+Deno.test("an everyone report is one list by department: no HRBP headings, nobody twice", () => {
+  const r: Report = { title: "Everyone", kind: "all", people: [person({ hrbps: ["Aakanksha C", "Chinmaya B"] }), person({ name: "Bo Li", department: "Legal", hrbps: [] })] };
   const t = texts(r);
-  assert(!t.includes("Aakanksha C / Chinmaya B"));
-  assert(t.includes("HRBP: Aakanksha C") && t.includes("HRBP: Chinmaya B") && t.includes("HRBP: No HRBP on file"));
-  assert(t.includes("more than one HRBP"), "says so once when somebody is under two");
+  assert(!t.includes("HRBP:"), "HRBPs only split the report when one message per HRBP is chosen");
+  assertEquals(bullets(t).length, 2, "each person once, even with two HRBPs");
+  assert(t.includes("*Engineering*") && t.includes("*Legal*"));
 });
 
 Deno.test("names cannot mention, link or reformat", () => {
@@ -68,7 +68,7 @@ Deno.test("a large report keeps every person, within Slack's limits", () => {
 
 Deno.test("an older payload with no hrbps still renders", () => {
   const legacy = { name: "Asha Rao", department: "Engineering", days: 2, detail: "10 and 11 December", hrbp: "Chinmaya B" } as unknown as ReportPerson;
-  assert(texts({ title: "Everyone", kind: "all", people: [legacy] }).includes("HRBP: No HRBP on file"));
+  assert(texts({ title: "Everyone", kind: "all", people: [legacy] }).includes("• *Asha Rao* · 2 days"));
 });
 
 Deno.test("full attendance: each line carries the split of days, not just a count", () => {
