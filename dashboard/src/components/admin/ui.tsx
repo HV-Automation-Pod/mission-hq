@@ -104,16 +104,14 @@ export function FilterBar({ scope, showPeriod = true, leading, compact = false }
 }
 
 /** A headline number. A button when it leads somewhere. */
-export function Kpi({ label, value, sub, numeric, format, onClick, tone, valueNode, color }: {
+export function Kpi({ label, value, sub, numeric, format, onClick, tone, valueNode }: {
   label: string; value?: string | number; sub?: string; numeric?: number; format?: (n: number) => string; onClick?: () => void;
   tone?: "warn"; valueNode?: React.ReactNode;
-  /** Colours the figure itself, for a score that is good or bad (see `pctColor`). */
-  color?: string;
 }) {
   const inner = (
     <>
       <div className="text-[13px]" style={{ color: C.text2 }}>{label}</div>
-      <div className="text-[44px] leading-none font-semibold tracking-tight mt-4" style={{ color: color ?? (tone === "warn" ? C.warn : C.text) }}>
+      <div className="text-[44px] leading-none font-semibold tracking-tight mt-4" style={{ color: tone === "warn" ? C.warn : C.text }}>
         {valueNode ?? (numeric !== undefined ? <CountUp value={numeric} format={format} /> : value)}
       </div>
       {sub && <div className="text-[12px] mt-3.5" style={{ color: C.muted }}>{sub}</div>}
