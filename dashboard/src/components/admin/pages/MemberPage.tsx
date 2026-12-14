@@ -10,11 +10,12 @@ import { iso } from "@/lib/format";
 import { getAttendanceRecord } from "@/lib/actions/attendance";
 import { fmtDays, isRealWeek, scorePeriod } from "@/lib/domain/policy";
 import { calculateWeeklyCompliance } from "@/lib/domain/scoring";
-import { countedDates, istStamp, siteOf, sourceLabel, wfaOf, weekEffect } from "@/lib/domain/analytics";
+import { countedDates, datesIn, istStamp, rangeLabel, siteOf, sourceLabel, wfaOf, weekEffect } from "@/lib/domain/analytics";
 import type { AttendanceRecord } from "@/lib/domain/access-types";
 import { goBackOr, readCameFrom, useAdmin } from "../context";
 import AdminCalendar from "../AdminCalendar";
-import { EmptyState, Kpi, PageHeading } from "../ui";
+import { AllLoadedTag } from "../AllLoadedTag";
+import { EmptyState, FilterBar, Kpi, PageHeading, useScope } from "../ui";
 
 type RecordState = { state: "loading" } | { state: "ready"; record: AttendanceRecord } | { state: "error"; message: string };
 
@@ -61,17 +62,22 @@ export default function MemberPage() {
   useEffect(() => { setMonth(startOfMonth(parseISO(day))); /* follow a day chosen elsewhere */ }, [route.day]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { rec, retry } = useRecord(email, day, employee?.statuses[day]);
+  // The cards below follow this period. It starts on the last 90 days, like the other pages, and can be changed.
+  const scope = useScope(undefined, { allByDefault: true });
+  const { period } = scope;
 
   const stats = useMemo(() => {
     if (!employee) return null;
-    const counted = countedDates(employee, dates, today);
+    const inPeriod = datesIn(dates, period);
+    const counted = countedDates(employee, inPeriod, today);
     const overall = scorePeriod(employee.statuses, counted, employee.allowance);
     const thisMonday = iso(startOfWeek(parseISO(today), { weekStartsOn: 1 }));
     const weeks = calculateWeeklyCompliance(employee.statuses, counted, employee.allowance)
       .filter((w) => w.weekStart < thisMonday && isRealWeek(w.availableDays));
+    // Every loaded unanswered day, not just the period: an old gap must not disappear. The card says so.
     const missing = dates.filter((d) => d < today && employee.statuses[d] === "Pending").sort();
     return { overall, met: weeks.filter((w) => w.isCompliant).length, total: weeks.length, missing, wfa: wfaOf(employee, today) };
-  }, [employee, dates, today]);
+  }, [employee, dates, today, period]);
 
   if (!employee || !stats) {
     return (
@@ -110,10 +116,12 @@ export default function MemberPage() {
         </div>
       </div>
 
+      <FilterBar scope={scope} periodOnly />
+
       <Stagger className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Item><Kpi label="Policy score" valueNode={stats.overall.pct === null ? "n/a" : <><CountUp value={stats.overall.pct} />%</>} sub={first ? `Since ${format(parseISO(first), "d MMMM")}` : undefined} /></Item>
-        <Item><Kpi label="Fully met weeks" valueNode={<><CountUp value={stats.met} /> <span style={{ color: C.muted, fontWeight: 500 }}>/ {stats.total}</span></>} sub="Completed weeks only" /></Item>
-        <Item><Kpi label="Missing answers" tone={stats.missing.length ? "warn" : undefined}
+        <Item><Kpi label="Policy score" valueNode={stats.overall.pct === null ? "n/a" : <><CountUp value={stats.overall.pct} />%</>} sub={rangeLabel(period.from, period.to)} /></Item>
+        <Item><Kpi label="Fully met weeks" valueNode={<><CountUp value={stats.met} /> <span style={{ color: C.muted, fontWeight: 500 }}>/ {stats.total}</span></>} sub="Completed weeks in this period" /></Item>
+        <Item><Kpi label="Missing answers" badge={<AllLoadedTag />} tone={stats.missing.length ? "warn" : undefined}
           valueNode={<><CountUp value={stats.missing.length} /> <span className="text-[26px]" style={{ fontWeight: 600 }}>{stats.missing.length === 1 ? "day" : "days"}</span></>}
           sub={stats.missing.length === 0 ? "Nothing outstanding" : new Set(stats.missing.map((d) => d.slice(0, 7))).size === 1 ? `All within ${format(parseISO(stats.missing[0]), "MMMM")}` : `Since ${format(parseISO(stats.missing[0]), "d MMM")}`} /></Item>
         <Item>{stats.wfa

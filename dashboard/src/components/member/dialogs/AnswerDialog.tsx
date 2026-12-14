@@ -34,7 +34,7 @@ export function AnswerDialog({ day, isToday, current, options, onClose, onSubmit
       {options.length === 0 ? (
         <p className="py-8 text-center text-[13px]" style={{ color: C.muted }}>The options did not load. Refresh the page and try again.</p>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[52vh] overflow-y-auto pr-0.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[52vh] overflow-y-auto overscroll-contain p-1 -m-1">
           {options.map((o) => {
             const v = viewOf(o.status); const on = picked === o.value;
             return (

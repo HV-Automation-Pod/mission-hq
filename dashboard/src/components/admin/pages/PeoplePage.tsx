@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Pencil } from "lucide-react";
+import { ArrowRight, History, Pencil } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { C, Button, Card, Item, SearchInput, Select, Stagger } from "@/components/ui";
 import { useAdmin } from "../context";
 import { ExitedCard, PersonCard } from "../PersonCard";
+import { useAllLoadedHint } from "../AllLoadedTag";
 import { ChipTabs, EmptyState, PageHeading, useScope, type PersonRow } from "../ui";
 import { ALL, siteOf } from "@/lib/domain/analytics";
 
@@ -15,6 +16,7 @@ const PAGE_SIZE = 12;
 export default function PeoplePage() {
   const { route, setFilter, openMember, openDialog, viewer, people } = useAdmin();
   const scope = useScope();
+  const allLoadedHint = useAllLoadedHint();
   const [query, setQuery] = useState("");
   const [chip, setChip] = useState<Chip>("all");
   const [page, setPage] = useState(0);
@@ -74,7 +76,7 @@ export default function PeoplePage() {
 
       <ChipTabs<Chip> label="Filter people" value={chip} onChange={setChip} items={[
         { id: "all", label: "All people", count: counts.all },
-        { id: "missing", label: "Missing answers", count: counts.missing },
+        { id: "missing", label: "Missing answers", count: counts.missing, tag: route.period ? undefined : { icon: <History size={12} aria-hidden />, hint: allLoadedHint } },
         { id: "wfa", label: "WFA over limit", count: counts.wfa },
         { id: "exempt", label: "Exempt", count: counts.exempt },
         { id: "exited", label: "Exited", count: counts.exited },

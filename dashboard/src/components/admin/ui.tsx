@@ -8,7 +8,7 @@
 
 import { useMemo } from "react";
 import { AlertCircle, Inbox, RefreshCw } from "lucide-react";
-import { C, Button, CountUp, LinkButton, Select, focusRing } from "@/components/ui";
+import { C, Button, CountUp, LinkButton, Select, Tooltip, focusRing } from "@/components/ui";
 import { useAdmin } from "./context";
 import { PeriodPicker } from "./PeriodPicker";
 import { HistoryNote } from "./HistoryNote";
@@ -50,6 +50,8 @@ export function useScope(day?: string, opts?: { allByDefault?: boolean }) {
   const chosenDay = day ?? today;
 
   const everyone = useMemo(
+    // Unanswered days: every loaded one until the admin picks a period, which then narrows them. An old gap must not
+    // vanish just because the page opens on this month; the "All loaded" tag says which one a count is.
     () => employees.map((e) => rowFor(e, people.get(e.email), dates, period, chosenDay, today, chosen)),
     // `chosen` is a fresh object each render; its ends are what matter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,9 +73,9 @@ export function useScope(day?: string, opts?: { allByDefault?: boolean }) {
 export type Scope = ReturnType<typeof useScope>;
 
 /** Period, department and site, with a way back to "everything". */
-export function FilterBar({ scope, showPeriod = true, leading, compact = false }: { scope: Scope; showPeriod?: boolean; leading?: React.ReactNode; compact?: boolean }) {
+export function FilterBar({ scope, showPeriod = true, leading, compact = false, periodOnly = false }: { scope: Scope; showPeriod?: boolean; leading?: React.ReactNode; compact?: boolean; /** Just the period, for a page about one person, where a department or location means nothing. */ periodOnly?: boolean }) {
   const { route, setFilter, history } = useAdmin();
-  const dirty = route.dept !== ALL || route.site !== ALL || (showPeriod && route.period !== "") || !!route.day;
+  const dirty = (!periodOnly && (route.dept !== ALL || route.site !== ALL)) || (showPeriod && route.period !== "") || (!periodOnly && !!route.day);
   return (
     // `compact` is for a dialog: three equal-ish columns on one row instead of fixed widths that wrap unevenly.
     <div className={compact ? "grid grid-cols-1 sm:grid-cols-[1.05fr_1.3fr_1fr] items-end gap-3 mb-5" : "flex flex-wrap items-end gap-4 mb-6"}>
@@ -90,10 +92,10 @@ export function FilterBar({ scope, showPeriod = true, leading, compact = false }
             return ok;
           }} />
       )}
-      <Select label="Department" hideLabel className={compact ? "min-w-0" : "w-[220px]"} value={route.dept} onChange={(v) => setFilter({ dept: v })}
-        options={[{ value: ALL, label: "All departments" }, ...scope.depts.map((d) => ({ value: d, label: d }))]} />
-      <Select label="Location" hideLabel className={compact ? "min-w-0" : "w-[190px]"} value={route.site} onChange={(v) => setFilter({ site: v })}
-        options={[{ value: ALL, label: "All locations" }, ...scope.sites.map((s) => ({ value: s, label: s }))]} />
+      {!periodOnly && <Select label="Department" hideLabel className={compact ? "min-w-0" : "w-[220px]"} value={route.dept} onChange={(v) => setFilter({ dept: v })}
+        options={[{ value: ALL, label: "All departments" }, ...scope.depts.map((d) => ({ value: d, label: d }))]} />}
+      {!periodOnly && <Select label="Location" hideLabel className={compact ? "min-w-0" : "w-[190px]"} value={route.site} onChange={(v) => setFilter({ site: v })}
+        options={[{ value: ALL, label: "All locations" }, ...scope.sites.map((s) => ({ value: s, label: s }))]} />}
       {dirty && (
         <div className={compact ? "sm:col-span-3 flex justify-end -mt-1" : "h-11 flex items-center ml-auto"}>
           <LinkButton onClick={() => setFilter({ dept: ALL, site: ALL, period: "", day: null })}>Reset filters</LinkButton>
@@ -104,13 +106,15 @@ export function FilterBar({ scope, showPeriod = true, leading, compact = false }
 }
 
 /** A headline number. A button when it leads somewhere. */
-export function Kpi({ label, value, sub, numeric, format, onClick, tone, valueNode }: {
+export function Kpi({ label, value, sub, numeric, format, onClick, tone, valueNode, badge }: {
   label: string; value?: string | number; sub?: string; numeric?: number; format?: (n: number) => string; onClick?: () => void;
   tone?: "warn"; valueNode?: React.ReactNode;
+  /** A small tag in the card's corner, such as what a count covers. */
+  badge?: React.ReactNode;
 }) {
   const inner = (
     <>
-      <div className="text-[13px]" style={{ color: C.text2 }}>{label}</div>
+      <div className="flex items-start justify-between gap-2 text-[13px]" style={{ color: C.text2 }}><span>{label}</span>{badge}</div>
       <div className="text-[44px] leading-none font-semibold tracking-tight mt-4" style={{ color: tone === "warn" ? C.warn : C.text }}>
         {valueNode ?? (numeric !== undefined ? <CountUp value={numeric} format={format} /> : value)}
       </div>
@@ -151,7 +155,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 
 /** A segmented row of chips; the active one is filled. */
 export function ChipTabs<T extends string>({ value, onChange, items, label }: {
-  value: T; onChange: (v: T) => void; items: { id: T; label: string; count?: number }[]; label: string;
+  value: T; onChange: (v: T) => void; items: { id: T; label: string; count?: number; /** A small icon after the label, with what it means on hover. */ tag?: { icon: React.ReactNode; hint: string } }[]; label: string;
 }) {
   return (
     <div role="tablist" aria-label={label} className="flex flex-wrap gap-2">
@@ -162,6 +166,7 @@ export function ChipTabs<T extends string>({ value, onChange, items, label }: {
             className={`h-9 px-4 rounded-full text-[12px] font-medium transition-colors ${focusRing}`}
             style={on ? { background: C.selected, color: C.primary } : { background: C.inset, color: C.text2 }}>
             {it.label}{it.count !== undefined && <span className="ml-1.5 font-semibold">{it.count}</span>}
+            {it.tag && <Tooltip label={it.tag.hint} side="bottom" width={230}><span className="ml-1.5 inline-flex align-middle opacity-70">{it.tag.icon}</span></Tooltip>}
           </button>
         );
       })}

@@ -11,6 +11,9 @@ export type TriageRow = {
   exited: boolean; possible_zoho_match: string | null;
 };
 
+/** Still waiting for a decision: nobody has included them in prompts or exempted them. Decided accounts stay on record but are not "to review". */
+export const needsReview = (t: TriageRow) => !t.prompt_opt_in && !t.wfo_exempt;
+
 export type Person = {
   id: string;
   email: string; full_name: string | null; team: string | null; location: string | null;

@@ -18,17 +18,13 @@ import { useAdmin } from "./context";
  * without competing with the page's own heading.
  */
 export function HistoryNote() {
-  const { history, dates, route, setFilter } = useAdmin();
+  const { history, dates, setFilter } = useAdmin();
   // Which button was pressed, so only that one says it is loading while the other waits, disabled.
   const [which, setWhich] = useState<"more" | "all" | null>(null);
   const since = earliestOf(dates);
   if (!since) return null;
-  // Overview, Analytics, People, Teams and Needs attention follow the period picker; a person's own page uses everything loaded.
-  const byPeriod = route.page !== "people" || !route.member;
   const span = history.full ? "All time" : history.days <= 90 ? "Last 90 days" : `Last ${Math.round(history.days / 30)} months`;
-  const explain = byPeriod
-    ? "The figures follow the period you pick below. Loading more months only lets you look further back."
-    : "The figures on this page cover everything that is loaded.";
+  const explain = "Scores follow the period you pick. Unanswered-day counts include every loaded day until you pick one, and say so with an \"All loaded\" tag.";
   const small = { minHeight: 32, padding: "0 12px", fontSize: 12.5 } as const;
   return (
     <div className="flex flex-wrap items-center justify-end gap-2" role="status">

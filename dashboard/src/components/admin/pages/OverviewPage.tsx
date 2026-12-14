@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { format, parseISO } from "date-fns";
 import { ArrowRight } from "lucide-react";
+import { needsReview } from "@/lib/domain/access-types";
 import { C, Button, Card, CountUp, DatePicker, GrowBar, Item, LinkButton, Pill, Stagger, Tooltip } from "@/components/ui";
 import { useAdmin } from "../context";
 import { ago, FilterBar, Kpi, PageHeading, useScope } from "../ui";
@@ -39,7 +40,7 @@ export default function OverviewPage() {
     [rows],
   );
 
-  const directory = admin?.triage.length ?? 0;
+  const directory = admin?.triage.filter(needsReview).length ?? 0;
   const paused = admin?.jobs.filter((j) => !j.active).length ?? 0;
   const things = [
     { n: agg.waiting, text: `${agg.waiting} unanswered ${isToday ? "today" : "that day"}`, link: "Review people still waiting", go: () => go({ page: "attention", attention: "waiting" }) },

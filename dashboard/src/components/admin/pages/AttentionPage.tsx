@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchReportDirectory } from "@/lib/api/admin";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { format, parseISO } from "date-fns";
+import { needsReview } from "@/lib/domain/access-types";
 import { C, Avatar, Button, Card, Item, LinkButton, Pill, Stagger, Tooltip } from "@/components/ui";
 import { useAdmin, type AttentionTab } from "../context";
 import { ChipTabs, EmptyState, FilterBar, PageHeading, useScope } from "../ui";
@@ -35,7 +36,7 @@ export default function AttentionPage() {
   );
   const waiting = useMemo(() => active.filter((r) => r.dayStatus === "Pending").sort((a, b) => a.name.localeCompare(b.name)), [active]);
   const wfa = useMemo(() => active.filter((r) => r.wfaOver).sort((a, b) => ((b.wfaUsed ?? 0) - (b.wfaCap ?? 0)) - ((a.wfaUsed ?? 0) - (a.wfaCap ?? 0))), [active]);
-  const directory = admin?.triage ?? [];
+  const directory = (admin?.triage ?? []).filter(needsReview);
   const missingDays = missing.reduce((n, r) => n + r.missing.length, 0);
 
   const items: { id: AttentionTab; label: string; count: number }[] = [

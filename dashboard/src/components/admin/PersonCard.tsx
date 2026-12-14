@@ -1,13 +1,18 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, History } from "lucide-react";
 import { format, parseISO } from "date-fns";
-import { C, Avatar, Card, CountUp, Pill, pctColor, viewOf } from "@/components/ui";
+import { C, Avatar, Card, CountUp, Pill, Tooltip, pctColor, viewOf } from "@/components/ui";
+import { useAdmin } from "./context";
+import { useAllLoadedHint } from "./AllLoadedTag";
 import { bucketOf, siteOf, type PersonRow } from "@/lib/domain/analytics";
 import type { Person } from "@/lib/domain/access-types";
 
 /** One person, as a card: who, today, how complete, how they score. Used by People and by department pages. */
 export function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: () => void }) {
+  const { route } = useAdmin();
+  const allLoadedHint = useAllLoadedHint();
+  const periodChosen = route.period !== "";
   const status = row.dayStatus;
   const v = status ? viewOf(status) : null;
   const bucket = bucketOf(status);
@@ -31,7 +36,7 @@ export function PersonCard({ row, onOpen }: { row: PersonRow; onOpen: () => void
             ? <Pill color={C.warn} bg={C.warnSoft} className="justify-center !py-2">Waiting</Pill>
             : <Pill color={C.muted} bg={C.inset} className="justify-center !py-2">Not asked</Pill>}
         {missing > 0
-          ? <Pill color={C.warn} bg={C.warnSoft} className="justify-center !py-2">{missing} missing</Pill>
+          ? <Tooltip label={allLoadedHint} side="top" width={230} className="w-full"><Pill color={C.warn} bg={C.warnSoft} className="justify-center !py-2 w-full gap-1">{!periodChosen && <History size={12} aria-hidden />}{missing} missing</Pill></Tooltip>
           : <Pill color={C.text2} bg={C.inset} className="justify-center !py-2">Complete</Pill>}
       </div>
       <div className="flex items-end justify-between mt-6 pt-5" style={{ borderTop: `1px solid ${C.border}` }}>

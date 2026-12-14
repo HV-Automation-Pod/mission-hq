@@ -4,15 +4,20 @@ import { useEffect, useMemo, useState } from "react";
 import { Info } from "lucide-react";
 import { C, Avatar, Button, Card, LinkButton, Pill, SearchInput, TextInput, focusRing } from "@/components/ui";
 import { setExempt, setPromptOptIn } from "@/lib/actions/people";
-import type { TriageRow } from "@/lib/domain/access-types";
+import { needsReview, type TriageRow } from "@/lib/domain/access-types";
 import { useAdmin } from "../../context";
 import { ago, EmptyState } from "../../ui";
 
-const reasonOf = (t: TriageRow) => t.exited ? "Exited in Zoho" : t.possible_zoho_match ? "Possible email mismatch" : "No Zoho match";
+const reasonOf = (t: TriageRow) => t.prompt_opt_in ? "Included in prompts" : t.wfo_exempt ? "Exempt from prompts" : t.exited ? "Exited in Zoho" : t.possible_zoho_match ? "Possible email mismatch" : "No Zoho match";
 
 export default function DirectoryTab() {
   const { admin, viewer, reloadAdmin, notify } = useAdmin();
-  const rows = useMemo(() => admin?.triage ?? [], [admin?.triage]);
+  const everyone = useMemo(() => admin?.triage ?? [], [admin?.triage]);
+  const open = useMemo(() => everyone.filter(needsReview), [everyone]);
+  // Decided accounts leave the list, so the count means what is still waiting; they can be brought back to look at or change.
+  const [showResolved, setShowResolved] = useState(false);
+  const resolvedCount = everyone.length - open.length;
+  const rows = showResolved ? everyone : open;
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(rows[0]?.email ?? null);
   const [exempting, setExempting] = useState(false);
@@ -44,7 +49,7 @@ export default function DirectoryTab() {
     setSelected(shown[(i + 1) % shown.length]?.email ?? null);
   };
 
-  if (rows.length === 0) {
+  if (everyone.length === 0) {
     return <EmptyState title="Every Slack account is matched" body="There are no accounts waiting for a decision." />;
   }
   const canEdit = viewer.canEdit;
@@ -52,7 +57,10 @@ export default function DirectoryTab() {
   return (
     <>
       <div className="flex items-center justify-between gap-4 mb-6">
-        <Pill color={C.warn} bg={C.warnSoft}>{rows.length} need review</Pill>
+        <div className="flex items-center gap-3">
+          {open.length > 0 ? <Pill color={C.warn} bg={C.warnSoft}>{open.length} need review</Pill> : <Pill color={C.office} bg={C.officeSoft}>Nothing waiting for a decision</Pill>}
+          {resolvedCount > 0 && <LinkButton onClick={() => setShowResolved((v) => !v)}>{showResolved ? "Hide resolved" : `Show ${resolvedCount} resolved`}</LinkButton>}
+        </div>
         <span className="text-[12px]" style={{ color: C.muted }}>{admin?.slackSyncedAt ? `Slack directory last synced ${ago(admin.slackSyncedAt)}` : "Slack directory sync time is not available"}</span>
       </div>
 
@@ -60,7 +68,7 @@ export default function DirectoryTab() {
         <Card className="!p-6">
           <h2 className="text-[22px] font-semibold tracking-tight">Accounts to review</h2>
           <SearchInput className="mt-5" label="Search" placeholder="Name or email" value={query} onChange={setQuery} />
-          <ul className="mt-5 space-y-1.5 max-h-[520px] overflow-y-auto overscroll-contain pr-1" aria-label="Accounts to review">
+          <ul className="mt-5 -mx-2 px-2 py-1.5 space-y-1.5 max-h-[520px] overflow-y-auto overscroll-contain" aria-label="Accounts to review">
             {shown.map((r) => {
               const on = r.email === current?.email;
               const name = r.full_name || r.slack_name || r.email;
@@ -73,7 +81,7 @@ export default function DirectoryTab() {
                 </li>
               );
             })}
-            {shown.length === 0 && <li className="text-[13px] py-4" style={{ color: C.muted }}>No accounts match that search.</li>}
+            {shown.length === 0 && <li className="text-[13px] py-4" style={{ color: C.muted }}>{query.trim() ? "No accounts match that search." : "Nothing is waiting for a decision."}</li>}
           </ul>
           <p className="text-[12px] mt-5" style={{ color: C.muted }}>{shown.findIndex((r) => r.email === current?.email) + 1} of {shown.length} {shown.length === 1 ? "account" : "accounts"} selected</p>
         </Card>

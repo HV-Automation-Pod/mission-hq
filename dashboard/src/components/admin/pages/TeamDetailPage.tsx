@@ -6,6 +6,7 @@ import { C, Button, Card, CountUp, Item, Stagger, WeekBars } from "@/components/
 import { useAdmin } from "../context";
 import { PersonCard } from "../PersonCard";
 import { EmptyState, Kpi, PageHeading, useScope } from "../ui";
+import { AllLoadedTag } from "../AllLoadedTag";
 import { aggregate, plural, rangeLabel, weeklySeries } from "@/lib/domain/analytics";
 
 export default function TeamDetailPage() {
@@ -35,7 +36,7 @@ export default function TeamDetailPage() {
       <Stagger className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Item><Kpi label="Policy score" valueNode={a.pct === null ? "n/a" : <><CountUp value={a.pct} />%</>} sub={`${Math.round(a.credited).toLocaleString()} of ${Math.round(a.counted).toLocaleString()} counted days`} /></Item>
         <Item><Kpi label="Today’s coverage" valueNode={<><CountUp value={a.recorded} /> <span style={{ color: C.muted, fontWeight: 500 }}>/ {a.asked}</span></>} sub={`${a.waiting} waiting · ${a.notPrompted} not prompted`} /></Item>
-        <Item><Kpi label="Missing past answers" numeric={Math.round(a.missingDays)} tone={a.missingDays ? "warn" : undefined} sub={`Across ${plural(a.peopleMissing, "person", "people")}`} /></Item>
+        <Item><Kpi label="Missing past answers" badge={route.period ? undefined : <AllLoadedTag />} numeric={Math.round(a.missingDays)} tone={a.missingDays ? "warn" : undefined} sub={`Across ${plural(a.peopleMissing, "person", "people")}`} /></Item>
         <Item><Kpi label="WFA over allowance" valueNode={<><CountUp value={a.peopleOverWfa} /> <span className="text-[26px]" style={{ fontWeight: 600 }}>{a.peopleOverWfa === 1 ? "person" : "people"}</span></>} sub="Open profiles to review" onClick={() => go({ page: "attention", attention: "wfa", dept: name })} /></Item>
       </Stagger>
 
