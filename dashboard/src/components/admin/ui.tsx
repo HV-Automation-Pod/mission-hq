@@ -28,15 +28,25 @@ export function PageHeading({ title, sub, aside }: { title: string; sub?: React.
 }
 
 /** The scope of the page: who it is about, over which period. */
-export function useScope(day?: string) {
+/**
+ * `allByDefault`: with no period chosen, show everything loaded instead of the
+ * newest month. For the screens that chase unanswered days, where an older gap
+ * that quietly disappears on the 1st of the month is a worse failure than a
+ * longer list. Choosing a period narrows them like any other screen.
+ */
+export function useScope(day?: string, opts?: { allByDefault?: boolean }) {
   const { employees, dates, today, people, filters, route } = useAdmin();
   const periods = useMemo(() => periodsFor(dates, today), [dates, today]);
-  const period: Period = resolvePeriod(periods, route.period, today) ?? periods[0];
+  const earliest = periods[periods.length - 1]?.from;
+  const chosen = resolvePeriod(periods, route.period, today, earliest);
+  const period: Period = chosen ?? (opts?.allByDefault ? periods[periods.length - 1] : periods[0]);
   const chosenDay = day ?? today;
 
   const everyone = useMemo(
-    () => employees.map((e) => rowFor(e, people.get(e.email), dates, period, chosenDay, today)),
-    [employees, people, dates, period, chosenDay, today],
+    () => employees.map((e) => rowFor(e, people.get(e.email), dates, period, chosenDay, today, chosen)),
+    // `chosen` is a fresh object each render; its ends are what matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [employees, people, dates, period, chosenDay, today, chosen?.from, chosen?.to],
   );
   const rows = useMemo(
     () => everyone.filter((r) => inScope(r.employee, r.person, filters)),

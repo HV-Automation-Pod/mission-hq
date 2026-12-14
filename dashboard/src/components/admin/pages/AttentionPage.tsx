@@ -15,29 +15,23 @@ let lastQueue = { key: "", page: 0 };
 
 export default function AttentionPage() {
   const { route, setFilter, go, openMember, openDialog, admin, today } = useAdmin();
-  const scope = useScope();
+  const scope = useScope(undefined, { allByDefault: true });
   const tab = route.attention;
   // So the export dialog opens with the HRBP list already in hand.
   useEffect(() => { fetchReportDirectory().catch(() => { /* the dialog reports it if it matters */ }); }, []);
   // Coming Back from a record lands on the page of the queue you left, not page 1.
-  const queueKey = `${tab}|${route.dept}|${route.site}`;
+  const queueKey = `${tab}|${route.dept}|${route.site}|${route.period}`;
   const [page, setPage] = useState(() => (lastQueue.key === queueKey ? lastQueue.page : 0));
   const seen = useRef(queueKey);
   useEffect(() => { lastQueue = { key: queueKey, page }; }, [queueKey, page]);
   useEffect(() => { if (seen.current !== queueKey) { seen.current = queueKey; setPage(0); } }, [queueKey]);
 
-  // The period filter applies to the days too: a row's `missing` spans everything
-  // loaded, so cut it to the period chosen before anything is counted or listed.
-  const { from: pFrom, to: pTo } = scope.period;
   // People who have left are never asked, so nothing here is theirs to answer.
-  const active = useMemo(() => scope.rows.filter((r) => !r.person?.exited_at), [scope.rows]);
-  const inPeriod = useMemo(
-    () => active.map((r) => ({ ...r, missing: r.missing.filter((d) => d >= pFrom && d <= pTo) })),
-    [active, pFrom, pTo],
-  );
+  // (`missing` is already cut to the period when one is chosen; see `rowFor`.)
+  const active = useMemo(() => scope.rows.filter((r) => !r.left), [scope.rows]);
   const missing = useMemo(
-    () => inPeriod.filter((r) => r.missing.length > 0).sort((a, b) => a.missing[0].localeCompare(b.missing[0]) || a.name.localeCompare(b.name)),
-    [inPeriod],
+    () => active.filter((r) => r.missing.length > 0).sort((a, b) => a.missing[0].localeCompare(b.missing[0]) || a.name.localeCompare(b.name)),
+    [active],
   );
   const waiting = useMemo(() => active.filter((r) => r.dayStatus === "Pending").sort((a, b) => a.name.localeCompare(b.name)), [active]);
   const wfa = useMemo(() => active.filter((r) => r.wfaOver).sort((a, b) => ((b.wfaUsed ?? 0) - (b.wfaCap ?? 0)) - ((a.wfaUsed ?? 0) - (a.wfaCap ?? 0))), [active]);
@@ -50,13 +44,16 @@ export default function AttentionPage() {
   ];
   const list = tab === "missing" ? missing : tab === "waiting" ? waiting : tab === "wfa" ? wfa : [];
   const total = tab === "directory" ? directory.length : list.length;
-  const from = page * PAGE;
+  // A shorter list (another period, a refresh that drops rows) can leave `page` past the end.
+  const lastPage = Math.max(0, Math.ceil(total / PAGE) - 1);
+  const shownPage = Math.min(page, lastPage);
+  const from = shownPage * PAGE;
 
   const heading = tab === "missing" ? `${missingDays.toLocaleString()} unanswered ${missingDays === 1 ? "day" : "days"} across ${plural(missing.length, "person", "people")}`
     : tab === "waiting" ? `${plural(waiting.length, "person", "people")} still waiting today`
     : tab === "wfa" ? `${plural(wfa.length, "person", "people")} over the annual WFA allowance`
     : `${plural(directory.length, "account")} to review`;
-  const sub = tab === "missing" ? "Oldest unanswered first · Dates outside the member window can be corrected by an admin."
+  const sub = tab === "missing" ? `${scope.period.label} · Oldest unanswered first. Dates outside the member window can be corrected by an admin.`
     : tab === "waiting" ? "Asked today and not yet answered. These are not misses until the day is over."
     : tab === "wfa" ? "Days beyond the annual cap stay in the denominator without office credit."
     : "Slack accounts with no matching Zoho employee record.";
@@ -73,9 +70,9 @@ export default function AttentionPage() {
           <p className="text-[13px] mt-2.5" style={{ color: C.muted }}>{sub}</p>
 
           {total === 0 ? (
-            <div className="mt-6"><EmptyState title="Nothing in this queue" body="Everything in this scope is accounted for." /></div>
+            <div className="mt-6"><EmptyState title="Nothing in this queue" body={tab === "missing" ? `No unanswered days in ${scope.period.label} for this scope.` : "Everything in this scope is accounted for."} /></div>
           ) : (
-            <Stagger key={`${tab}-${page}`} className="mt-4">
+            <Stagger key={`${tab}-${shownPage}`} className="mt-4">
               {tab === "directory"
                 ? directory.slice(from, from + PAGE).map((t) => (
                   <Item key={t.email}>
@@ -100,8 +97,8 @@ export default function AttentionPage() {
             <div className="flex items-center justify-between mt-6 pt-5" style={{ borderTop: `1px solid ${C.border}` }}>
               <span className="text-[13px]" style={{ color: C.muted }}>Showing {from + 1}{"–"}{Math.min(from + PAGE, total)} of {total.toLocaleString()} {total === 1 ? "person" : "people"}</span>
               <div className="flex gap-3">
-                <Button variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-                <Button variant="outline" disabled={from + PAGE >= total} onClick={() => setPage((p) => p + 1)}>Next people</Button>
+                <Button variant="outline" disabled={shownPage === 0} onClick={() => setPage(shownPage - 1)}>Previous</Button>
+                <Button variant="outline" disabled={from + PAGE >= total} onClick={() => setPage(shownPage + 1)}>Next people</Button>
               </div>
             </div>
           )}

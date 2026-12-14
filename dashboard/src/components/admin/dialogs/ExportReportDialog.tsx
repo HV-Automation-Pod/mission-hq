@@ -12,15 +12,17 @@ import { useAdmin } from "../context";
 import { FilterBar, useScope } from "../ui";
 
 /**
- * "Export report": the attendance picture for the period and filters on screen,
- * as a spreadsheet, whole or split by HR business partner.
+ * "Send report": the attendance picture for the period and filters on screen,
+ * DMed to the signed-in admin on Slack, whole or split by HR business partner.
  *
- * The point of the split is the follow-up chain: an admin shares each HRBP's
- * file with that HRBP, who follows up with the people in it. A person with no
- * partner on file lands in their own file instead of vanishing from the report.
+ * The point of the split is the follow-up chain: the admin forwards each HRBP's
+ * message to that HRBP, who follows up with the people in it. A person with no
+ * partner on file lands in their own message instead of vanishing from the report.
  *
- * CSV, because it opens in Excel and Google Sheets alike and needs no library.
- * The file starts with a byte-order mark so Excel reads names as UTF-8.
+ * A CSV download is built too and kept behind `CSV_ENABLED`. It opens in Excel and
+ * Google Sheets alike and needs no library; its file starts with a byte-order mark
+ * so Excel reads names as UTF-8. If it is switched on, note that it puts email,
+ * employee ID and per-person dates in a local file, which the Slack message does not.
  */
 const COLUMNS = ["HRBP", "Name", "Email", "Employee ID", "Department", "Location", "Unanswered days", "Unanswered dates", "Days asked", "Policy score %"];
 const NO_HRBP = "";
@@ -47,7 +49,7 @@ function cell(v: string | number): string {
 function download(filename: string, lines: Line[], hrbpName: (ids: string[]) => string) {
   const sorted = [...lines].sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
   const body = sorted.map((l) => [hrbpName(l.hrbpIds), ...l.cells].map(cell).join(","));
-  const csv = "﻿" + [COLUMNS.join(","), ...body].join("\r\n");
+  const csv = "\uFEFF" + [COLUMNS.join(","), ...body].join("\r\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url; a.download = filename;
@@ -59,7 +61,8 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 
 export function ExportReportDialog({ onClose }: { onClose: () => void }) {
   const { route, notify } = useAdmin();
-  const scope = useScope();
+  // Opened from Needs attention, so it starts where that page does: everything outstanding.
+  const scope = useScope(undefined, { allByDefault: true });
   const { period } = scope;
   const [dir, setDir] = useState<ReportDirectory | null>(() => peekReportDirectory());
   const [error, setError] = useState<string | null>(null);
@@ -84,10 +87,10 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
     if (!dir) return [];
     return scope.rows.flatMap((r) => {
       // Leavers are not asked, so they are left out unless asked for.
-      const left = !!r.person?.exited_at;
+      const left = r.left;
       if (left && !leavers) return [];
       const days = r.missing.filter((d) => d >= period.from && d <= period.to);
-      if (!everyone && days.length === 0) return [];
+      if (!(CSV_ENABLED && everyone) && days.length === 0) return [];
       const info = dir.byEmail[r.employee.email.toLowerCase()];
       return [{
         hrbpIds: info?.hrbps ?? [],
@@ -102,10 +105,11 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
     });
   }, [dir, scope.rows, period.from, period.to, everyone, leavers]);
 
-  const hrbpName = useMemo(() => {
+  const hrbpLabel = useMemo(() => {
     const names = new Map((dir?.hrbps ?? []).map((h) => [h.id, h.name]));
-    return (ids: string[]) => (ids.length ? ids.map((i) => names.get(i) ?? i).join(" / ") : "No HRBP on file");
+    return (id: string) => names.get(id) ?? "HRBP";
   }, [dir]);
+  const hrbpName = (ids: string[]) => (ids.length ? ids.map(hrbpLabel).join(" / ") : "No HRBP on file");
 
   const groups = useMemo(() => {
     const by = new Map<string, Line[]>();
@@ -114,10 +118,12 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
     return by.has(NO_HRBP) ? [...named, { id: NO_HRBP, label: "No HRBP on file", lines: by.get(NO_HRBP)! }] : named;
   }, [all, dir]);
 
+  // The Slack message is for following up, so only people who owe an answer are in it, even if the file would list everyone.
   const toReport = (title: string, kind: "all" | "hrbp", lines: Line[]): SlackReport => ({
     title, kind,
-    breakdown: kind === "all" ? groups.filter((g) => g.id !== NO_HRBP).map((g) => ({ label: g.label, people: g.lines.length, days: g.lines.reduce((n, l) => n + l.days.length, 0) })) : undefined,
-    people: lines.map((l) => ({ name: l.name, department: l.department, hrbp: hrbpName(l.hrbpIds), days: l.days.length, detail: detailOf(l.days) })),
+    people: lines.filter((l) => l.days.length > 0).map((l) => ({
+      name: l.name, department: l.department, hrbps: l.hrbpIds.map((id) => hrbpLabel(id)), days: l.days.length, detail: detailOf(l.days),
+    })),
   });
 
   const send = async (key: string, reports: SlackReport[]) => {
@@ -136,7 +142,10 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
     notify(`${sent === 1 ? "Report" : `${sent} reports`} sent to your Slack`);
     onClose();
   };
-  const hrbpGroups = groups.filter((g) => g.id !== NO_HRBP);
+  // Every group with somebody in it gets its own message, including people with no HRBP on file: leaving them out would drop them silently.
+  const hrbpGroups = groups.filter((g) => g.lines.some((l) => l.days.length > 0));
+  const namedCount = hrbpGroups.filter((g) => g.id !== NO_HRBP).length;
+  const hasNoHrbp = hrbpGroups.some((g) => g.id === NO_HRBP);
 
   const unanswered = all.reduce((n, l) => n + l.days.length, 0);
   const stem = `attendance-${period.from}_to_${period.to}`;
@@ -156,7 +165,7 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
 
       <div className="flex flex-wrap items-center gap-2.5">
         <span className="text-[13px]" style={{ color: C.muted }}>Also include</span>
-        <Chip on={everyone} onToggle={() => setEveryone((v) => !v)} label="People with nothing outstanding" hint="Off: only people with unanswered days in this period." />
+        {CSV_ENABLED && <Chip on={everyone} onToggle={() => setEveryone((v) => !v)} label="People with nothing outstanding" hint="Off: only people with unanswered days in this period." />}
         <Chip on={leavers} onToggle={() => setLeavers((v) => !v)} label="People who have left" hint="Off: leavers are never asked, so they are left out." />
       </div>
 
@@ -195,7 +204,7 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
             </ul>
             {hrbpGroups.length > 1 && (
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3" style={{ background: C.inset }}>
-                <span className="text-[13px]" style={{ color: C.text2 }}>One message per HRBP, {hrbpGroups.length} in all, to forward to each.</span>
+                <span className="text-[13px]" style={{ color: C.text2 }}>One message per HRBP, {namedCount} in all{hasNoHrbp ? ", and one for people with no HRBP on file" : ""}.</span>
                 <Button disabled={sending !== null} aria-busy={sending === "hrbps"}
                   onClick={() => void send("hrbps", hrbpGroups.map((g) => toReport(g.label, "hrbp", g.lines)))} className="!min-h-[40px] !px-4 !text-[13px] min-w-[200px] whitespace-nowrap">
                   {sending === "hrbps" ? <Spinner /> : <Send size={14} />} {sending === "hrbps" ? "Sending" : "Send all to my Slack"}

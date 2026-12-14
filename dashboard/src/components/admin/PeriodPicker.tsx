@@ -55,14 +55,14 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
 
   const quick = useMemo(() => {
     const last = (n: number, label: string) => {
-      const from = iso(addDays(todayDate, -(n - 1)));
+      const from = iso(addDays(parseISO(today), -(n - 1)));
       const f = from < lo ? lo : from;
       return { key: customPeriodKey(f, today), label, from: f, to: today };
     };
     const out: { key: string; label: string; from: string; to: string }[] = [last(7, "Last 7 days"), last(30, "Last 30 days")];
     for (const p of periods) out.push({ key: p.key, label: p.key === "all" ? "Whole period" : format(parseISO(p.from), "MMMM yyyy"), from: p.from, to: p.to });
     return out;
-  }, [periods, todayDate, today, lo]);
+  }, [periods, today, lo]);
 
   const close = useCallback(() => { setOpen(false); setStart(null); setDraft(null); setHover(null); pressed.current = null; }, []);
   const openPicker = () => {
@@ -223,10 +223,10 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
                         className={`relative w-full h-10 rounded-lg text-[13px] flex items-center justify-center ${dis ? "cursor-not-allowed" : isEdge ? "" : inside ? "" : "hover:bg-[#EEF3F1]"} ${focusRing}`}
                         style={{
                           background: isEdge ? C.primary : "transparent",
+                          // An out-of-month day that can be chosen is only a shade lighter, never faded below readable contrast.
                           color: isEdge ? "#fff" : dis ? "#B7C3C0" : inMonth ? C.text : C.muted,
                           fontWeight: isEdge || isToday ? 600 : 400,
                           boxShadow: isToday && !isEdge ? `inset 0 0 0 1.5px ${C.primary}` : undefined,
-                          opacity: inMonth ? 1 : 0.55,
                         }}>
                         {d.getDate()}
                       </button>

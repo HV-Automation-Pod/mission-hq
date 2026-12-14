@@ -170,7 +170,7 @@ export default function AdminApp({ employees, dates, viewer: viewerProp, statusO
     : dialog.type === "report" ? <ExportReportDialog onClose={close} />
     : <OperationDialog initialJob={dialog.job} onClose={close} />
   );
-  const dialogLabel = dialog ? { correct: "Correct attendance", grant: "Grant admin access", access: "Manage access", roster: "Edit roster", members: "Group members", operation: "Operation", report: "Export report" }[dialog.type] : "";
+  const dialogLabel = dialog ? { correct: "Correct attendance", grant: "Grant admin access", access: "Manage access", roster: "Edit roster", members: "Group members", operation: "Operation", report: "Attendance report" }[dialog.type] : "";
 
   return (
     <AdminProvider value={ctx}>

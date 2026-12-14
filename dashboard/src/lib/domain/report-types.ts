@@ -2,7 +2,8 @@
 export type ReportPerson = {
   name: string;
   department: string;
-  hrbp?: string;
+  /** The HRBPs who look after this person; a person can have more than one. */
+  hrbps: string[];
   days: number;
   /** Already worded: "3, 4 and 5 December", or "Sep: 12 · Oct: 21". */
   detail: string;
@@ -12,7 +13,6 @@ export type SlackReport = {
   /** "Everyone", or the HRBP's name. */
   title: string;
   kind: "all" | "hrbp";
-  breakdown?: { label: string; people: number; days: number }[];
   people: ReportPerson[];
 };
 

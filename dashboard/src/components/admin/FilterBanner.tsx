@@ -24,7 +24,7 @@ export function FilterBanner() {
   const [animating, setAnimating] = useState(false);
 
   const periodLabel = useMemo(
-    () => (route.period ? resolvePeriod(periodsFor(dates, today), route.period, today)?.label ?? null : null),
+    () => (route.period ? (() => { const ps = periodsFor(dates, today); return resolvePeriod(ps, route.period, today, ps[ps.length - 1]?.from)?.label ?? null; })() : null),
     [route.period, dates, today],
   );
   const chips: { key: string; label: string; clear: () => void }[] = [];

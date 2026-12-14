@@ -7,6 +7,13 @@
 // admin chose to forward it, which is the whole design: the admin reads it
 // first.
 //
+// TRUST: like mission-hq-access, this takes `to_email` and the report contents
+// on the word of its caller. The caller is the dashboard's server, which holds
+// edge_invoke_key; anyone else holding that key could make the bot DM any
+// address with any text. The key is therefore the whole boundary, as it is for
+// every function here. The contents are what the signed-in admin can already
+// see on screen, sent only to themselves.
+//
 // SHAPE: one message per report, with everything in it so it can be forwarded as
 // it stands (more than one only if it outgrows Slack's limits). See render.ts.
 // An "everyone" request is one report; "one per HRBP" is one report each.
@@ -27,7 +34,7 @@ type Body = {
   reports: Report[];
 };
 
-const MAX_REPORTS = 10;
+const MAX_REPORTS = 30;
 const MAX_PEOPLE = 3000;
 // Slack allows about one message a second per channel, and a DM is one channel.
 const PAUSE_MS = 1100;
@@ -42,8 +49,10 @@ Deno.serve(async (request) => {
     return await handle(request);
   } catch (err) {
     // Anything not handled below. The dashboard is told, and so are the admins.
-    const reason = err instanceof Error ? err.message : "unexpected error";
-    await alert("Attendance report was not sent", reason, FN);
+    // The message can carry a PostgREST path with an email in it, so it goes to the
+    // function logs and not into the alert channel.
+    console.error("mission-hq-report failed", err);
+    await alert("Attendance report was not sent", `Unexpected ${err instanceof Error ? err.name : "error"}. See this function's logs.`, FN);
     return Response.json({ ok: false, reason: "The report could not be sent" }, { status: 500 });
   }
 });
@@ -51,7 +60,10 @@ Deno.serve(async (request) => {
 async function handle(request: Request): Promise<Response> {
 
   const token = Deno.env.get("MISSION_HQ_SLACK_BOT_TOKEN");
-  if (!token) return Response.json({ ok: false, reason: "no bot token" }, { status: 500 });
+  if (!token) {
+    await alert("Attendance report not sent: no Slack bot token", "MISSION_HQ_SLACK_BOT_TOKEN is not set for this function.", FN);
+    return Response.json({ ok: false, reason: "no bot token" }, { status: 500 });
+  }
 
   let body: Body;
   try {
@@ -65,8 +77,7 @@ async function handle(request: Request): Promise<Response> {
   if (!Array.isArray(body.reports) || body.reports.length === 0 || body.reports.length > MAX_REPORTS) {
     return Response.json({ ok: false, reason: `send between 1 and ${MAX_REPORTS} reports` }, { status: 400 });
   }
-  const total = body.reports.reduce((n, r) => n + (Array.isArray(r.people) ? r.people.length : 0), 0);
-  if (total > MAX_PEOPLE * body.reports.length || body.reports.some((r) => !Array.isArray(r.people) || r.people.length > MAX_PEOPLE)) {
+  if (body.reports.some((r) => !Array.isArray(r.people) || r.people.length > MAX_PEOPLE)) {
     return Response.json({ ok: false, reason: "report is too large" }, { status: 400 });
   }
 
@@ -76,10 +87,8 @@ async function handle(request: Request): Promise<Response> {
     `slack_active?select=slack_user_id&email=eq.${encodeURIComponent(email)}&limit=1`,
   ) as Array<{ slack_user_id: string }>;
   const userId = links?.[0]?.slack_user_id;
-  if (!userId) {
-    await alert("Attendance report not sent: no active Slack account", `The admin asking for it (${email}) has no active Slack account linked, so there is nobody to DM.`, FN);
-    return Response.json({ ok: false, reason: "no active Slack account for your address" });
-  }
+  // A precondition on the person's side, not a fault in the system: they are told, the engineers are not paged.
+  if (!userId) return Response.json({ ok: false, reason: "no active Slack account for your address" });
 
   const ctx: Context = { period: String(body.period || ""), scope: String(body.scope || "") };
 
@@ -98,14 +107,16 @@ async function handle(request: Request): Promise<Response> {
     } catch (err) {
       results.push({ title: report.title, ok: false, reason: err instanceof Error ? err.message : "failed" });
     }
-    await wait(PAUSE_MS);
+    if (report !== body.reports[body.reports.length - 1]) await wait(PAUSE_MS);
   }
 
   const failed = results.filter((r) => !r.ok);
   if (failed.length) {
+    // Counts and Slack's own error codes only: the report titles are people's names.
+    const reasons = [...new Set(failed.map((f) => f.reason ?? "failed"))].join(", ");
     await alert(
       failed.length === results.length ? "Attendance report was not sent" : "Attendance report only partly sent",
-      failed.map((f) => `${f.title}: ${f.reason ?? "failed"}`).join("; "),
+      `${failed.length} of ${results.length} reports failed: ${reasons}`,
       FN,
     );
   }

@@ -22,10 +22,10 @@
 
 export type ReportPerson = {
   name: string;
-  /** Comma-separated, as Zoho keeps it. */
+  /** Comma-separated, as Zoho keeps it ("People & Culture, FLG"): the person belongs to each. */
   department: string;
-  /** HRBP label(s), used to group an "everyone" report. */
-  hrbp?: string;
+  /** The HRBPs who look after this person. More than one is possible; an everyone report lists them under each. */
+  hrbps: string[];
   days: number;
   /** Already worded: "3, 4 and 5 December", or "Sep: 12 · Oct: 21". */
   detail: string;
@@ -35,8 +35,6 @@ export type Report = {
   /** "Everyone", or the HRBP's name. */
   title: string;
   kind: "all" | "hrbp";
-  /** Kept for callers that send it; the layout derives its own totals. */
-  breakdown?: { label: string; people: number; days: number }[];
   people: ReportPerson[];
 };
 
@@ -48,8 +46,19 @@ const NO_HRBP = "No HRBP on file";
 const SECTION_MAX = 2800;     // Slack allows 3000; leave room
 const BLOCKS_MAX = 46;        // Slack allows 50 per message
 
-/** Slack reads <, > and & as markup, which would turn a name into a mention or a link. */
-export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/**
+ * Slack reads <, > and & as markup, which would turn a name into a mention or a
+ * link. Its formatting characters (* _ ~ `) have no escape, so they are dropped:
+ * a stray one in a name would bold or strike through the rest of the line.
+ */
+export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/[*_~`]/g, "");
+
+/** A department list as separate departments, as the dashboard itself splits it. */
+const departmentsOf = (p: ReportPerson) => {
+  const list = p.department.split(",").map((d) => d.trim()).filter(Boolean);
+  return list.length ? list : [NO_DEPARTMENT];
+};
+const hrbpsOf = (p: ReportPerson) => (p.hrbps.length ? p.hrbps : [NO_HRBP]);
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
 const count = (people: number, days: number) => `${plural(people, "person", "people")} · ${plural(days, "day")}`;
@@ -59,8 +68,7 @@ type DeptGroup = { department: string; people: ReportPerson[]; days: number };
 function byDepartment(people: ReportPerson[]): DeptGroup[] {
   const map = new Map<string, ReportPerson[]>();
   for (const p of people) {
-    const key = p.department.trim() || NO_DEPARTMENT;
-    map.set(key, [...(map.get(key) ?? []), p]);
+    for (const key of departmentsOf(p)) map.set(key, [...(map.get(key) ?? []), p]);
   }
   return [...map.entries()]
     .map(([department, ps]) => ({
@@ -100,31 +108,26 @@ function pack(parts: string[], sep = "\n\n"): string[] {
   return out;
 }
 
+/** People under each of their HRBPs (a person with two is under both), "no HRBP" last. */
+function byHrbp(people: ReportPerson[]): [string, ReportPerson[]][] {
+  const by = new Map<string, ReportPerson[]>();
+  for (const p of people) for (const key of hrbpsOf(p)) by.set(key, [...(by.get(key) ?? []), p]);
+  return [...by.entries()].sort((a, b) => Number(a[0] === NO_HRBP) - Number(b[0] === NO_HRBP) || a[0].localeCompare(b[0]));
+}
+
 /** What the overview lists: a line per department, or per HRBP in an everyone report. */
 function overviewLines(report: Report): string[] {
   if (report.kind === "hrbp") {
     return byDepartment(report.people).map((g) => `\u2022 *${esc(g.department)}*: ${count(g.people.length, g.days)}`);
   }
-  const by = new Map<string, ReportPerson[]>();
-  for (const p of report.people) {
-    const key = p.hrbp?.trim() || NO_HRBP;
-    by.set(key, [...(by.get(key) ?? []), p]);
-  }
-  return [...by.entries()]
-    .sort((a, b) => Number(a[0] === NO_HRBP) - Number(b[0] === NO_HRBP) || a[0].localeCompare(b[0]))
+  return byHrbp(report.people)
     .map(([hrbp, ps]) => `\u2022 *${esc(hrbp)}*: ${count(ps.length, ps.reduce((n, p) => n + p.days, 0))}`);
 }
 
 /** Everyone, under their department (and, in an everyone report, under their HRBP first). */
 function detailUnits(report: Report): string[] {
   if (report.kind === "hrbp") return byDepartment(report.people).flatMap(departmentUnits);
-  const by = new Map<string, ReportPerson[]>();
-  for (const p of report.people) {
-    const key = p.hrbp?.trim() || NO_HRBP;
-    by.set(key, [...(by.get(key) ?? []), p]);
-  }
-  return [...by.entries()]
-    .sort((a, b) => Number(a[0] === NO_HRBP) - Number(b[0] === NO_HRBP) || a[0].localeCompare(b[0]))
+  return byHrbp(report.people)
     .flatMap(([hrbp, ps]) => [`:busts_in_silhouette: *HRBP: ${esc(hrbp)}*`, ...byDepartment(ps).flatMap(departmentUnits)]);
 }
 
@@ -132,8 +135,8 @@ function detailUnits(report: Report): string[] {
 export function buildMessages(report: Report, ctx: Context): Posted[] {
   const people = report.people.length;
   const days = report.people.reduce((n, p) => n + p.days, 0);
-  const departments = new Set(report.people.map((p) => p.department.trim() || NO_DEPARTMENT)).size;
-  const hrbps = new Set(report.people.map((p) => p.hrbp?.trim() || NO_HRBP)).size;
+  const departments = new Set(report.people.flatMap(departmentsOf)).size;
+  const hrbps = new Set(report.people.flatMap(hrbpsOf)).size;
   const worst = [...report.people].sort((a, b) => b.days - a.days || a.name.localeCompare(b.name))[0];
 
   const overview = pack(overviewLines(report), "\n");

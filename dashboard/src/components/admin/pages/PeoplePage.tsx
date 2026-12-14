@@ -37,7 +37,7 @@ export default function PeoplePage() {
 
   const counts = useMemo(() => ({
     all: searched.length,
-    missing: searched.filter((r) => r.missing.length > 0).length,
+    missing: searched.filter((r) => r.missing.length > 0 && !r.left).length,
     wfa: searched.filter((r) => r.wfaOver).length,
     exempt: searched.filter((r) => !!r.person?.wfo_exempt).length,
     exited: exited.length,
@@ -45,7 +45,7 @@ export default function PeoplePage() {
 
   const list = useMemo(() => {
     const by = (a: PersonRow, b: PersonRow) => a.name.localeCompare(b.name);
-    if (chip === "missing") return searched.filter((r) => r.missing.length > 0).sort(by);
+    if (chip === "missing") return searched.filter((r) => r.missing.length > 0 && !r.left).sort(by);
     if (chip === "wfa") return searched.filter((r) => r.wfaOver).sort(by);
     if (chip === "exempt") return searched.filter((r) => !!r.person?.wfo_exempt).sort(by);
     return [...searched].sort(by);

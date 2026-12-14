@@ -15,7 +15,7 @@ import { alertAdmins, attempt, invokeToken, type ActionResult } from "./shared";
  * Slack formatting and the threading live in the edge function, because the
  * bot token is a Supabase secret the dashboard deliberately does not hold.
  */
-const MAX_REPORTS = 10;
+const MAX_REPORTS = 30;
 const MAX_PEOPLE = 3000;
 const clip = (s: unknown, n: number) => String(s ?? "").slice(0, n);
 
@@ -23,11 +23,8 @@ function clean(report: SlackReport): SlackReport {
   return {
     title: clip(report.title, 120),
     kind: report.kind === "hrbp" ? "hrbp" : "all",
-    breakdown: report.kind === "all"
-      ? (report.breakdown ?? []).slice(0, 20).map((b) => ({ label: clip(b.label, 120), people: Number(b.people) || 0, days: Number(b.days) || 0 }))
-      : undefined,
     people: (report.people ?? []).slice(0, MAX_PEOPLE).map((p) => ({
-      name: clip(p.name, 120), department: clip(p.department, 160), hrbp: p.hrbp ? clip(p.hrbp, 120) : undefined,
+      name: clip(p.name, 120), department: clip(p.department, 160), hrbps: (p.hrbps ?? []).slice(0, 5).map((h) => clip(h, 120)),
       days: Math.max(0, Math.round(Number(p.days) || 0)), detail: clip(p.detail, 200),
     })),
   };
@@ -45,33 +42,42 @@ export async function sendReportToSlack(input: SlackReportRequest): Promise<Acti
     const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
     if (!base) throw new Error("Supabase is not configured");
 
-    // If the sender could not even answer (not deployed, refused, timed out) it
-    // cannot have raised its own alert, so this is where one is raised. When it
-    // did answer, it has already alerted for whatever went wrong.
+    // The report function answers every request it runs with a `results` list or a
+    // `reason`. Anything without either (not deployed, a refused token, a gateway
+    // error) never reached its code, so it cannot have raised an alert itself.
     const SOURCE = "dashboard: send report to Slack";
+    const token = await invokeToken();
     let response: Response;
     try {
       response = await fetch(`${base}/functions/v1/mission-hq-report`, {
         method: "POST",
-        headers: { authorization: `Bearer ${await invokeToken()}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({
           to_email: viewer.email,
           period: clip(input.period, 80),
           scope: clip(input.scope, 200),
-            reports: input.reports.map(clean),
+          reports: input.reports.map(clean),
         }),
-        signal: AbortSignal.timeout(120_000),
+        signal: AbortSignal.timeout(150_000),
       });
     } catch (error) {
-      const why = error instanceof Error ? error.message : "request failed";
-      await alertAdmins("Attendance report could not be sent", `The report sender could not be reached: ${why}`, SOURCE);
-      throw new Error("The report sender could not be reached. The admins have been alerted.");
+      // The function carries on posting after we stop waiting, so this is not a failure to report:
+      // a retry would send everything twice.
+      if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+        throw new Error("Slack is taking longer than expected. Some messages may already have arrived, so check your Slack before sending again.");
+      }
+      const alerted = await alertAdmins("Attendance report could not be sent", "The report sender could not be reached (network error).", SOURCE);
+      throw new Error(`The report sender could not be reached.${alerted ? " The admins have been alerted." : ""}`);
     }
     const result = await response.json().catch(() => null) as Record<string, unknown> | null;
-    const answered = !!result && typeof result === "object" && "ok" in result;
-    if (!answered) {
-      await alertAdmins("Attendance report could not be sent", `The report sender answered HTTP ${response.status}. It may not be deployed, or it refused the dashboard's token.`, SOURCE);
-      throw new Error(`The report sender is not responding (HTTP ${response.status}). The admins have been alerted.`);
+    const ran = !!result && typeof result === "object" && (Array.isArray(result.results) || typeof result.reason === "string");
+    if (!ran) {
+      const alerted = await alertAdmins(
+        "Attendance report could not be sent",
+        `The report sender answered HTTP ${response.status} without running. It may not be deployed, or it refused the dashboard's token.`,
+        SOURCE,
+      );
+      throw new Error(`The report sender is not responding (HTTP ${response.status}).${alerted ? " The admins have been alerted." : " Check that it is deployed."}`);
     }
     if (!response.ok && !result.results) throw new Error(String(result.reason || `Slack sender returned HTTP ${response.status}`));
     const sent = Number(result.sent ?? 0);

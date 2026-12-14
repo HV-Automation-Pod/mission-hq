@@ -151,20 +151,39 @@ export type ReportDirectory = {
  * Names come from `identity_links` and the Zoho mirror in `public.employees`.
  * All read-only: MissionHQ owns none of these tables.
  */
+/** Every row of a query, a page at a time: PostgREST stops at 1000 and says nothing about what it left out. */
+async function pageAll<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await build(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) return out;
+  }
+}
+
 export async function getReportDirectory(): Promise<ReportDirectory> {
   if (!publicDb) throw new Error("Supabase is not configured");
-  const [rules, links, emps, mine] = await Promise.all([
-    publicDb.from("partner_rules").select("match,kind,partner_slack_ids"),
-    publicDb.from("identity_links").select("email,slack_user_id,display_name"),
-    publicDb.from("employees").select("email,name,team"),
+  const db = publicDb;
+  const rules = await db.from("partner_rules").select("match,kind,partner_slack_ids");
+  if (rules.error) throw new Error(rules.error.message);
+
+  const wanted = new Set<string>();
+  for (const r of rules.data ?? []) ((r.partner_slack_ids as string[] | null) ?? []).forEach((i) => wanted.add(i));
+
+  // Only the HRBPs' own links are needed, so this is a handful of rows. The two
+  // employee tables are read in full, so they are paged.
+  const [links, emps, mine] = await Promise.all([
+    wanted.size ? db.from("identity_links").select("email,slack_user_id,display_name").in("slack_user_id", [...wanted]) : Promise.resolve({ data: [], error: null }),
+    pageAll<{ email: string; name: string | null; team: string | null }>((f, t) => db.from("employees").select("email,name,team").order("email").range(f, t)),
     // MissionHQ's own mirror keeps a person's team after WeCare drops them, so
     // somebody missing from WeCare's table (a leaver, when the report is asked to
     // include them) can still be placed under an HRBP.
-    requireDb().from("employees").select("email,team"),
+    pageAll<{ email: string; team: string | null }>((f, t) => requireDb().from("employees").select("email,team").order("email").range(f, t)),
   ]);
-  for (const r of [rules, links, emps, mine]) if (r.error) throw new Error(r.error.message);
+  if (links.error) throw new Error(links.error.message);
 
-  const nameByEmail = new Map((emps.data ?? []).map((e) => [String(e.email).toLowerCase(), e.name as string | null]));
+  const nameByEmail = new Map(emps.map((e) => [String(e.email).toLowerCase(), e.name as string | null]));
   const personRule = new Map<string, string[]>();
   const teamRule = new Map<string, string[]>();
   for (const r of rules.data ?? []) {
@@ -188,14 +207,17 @@ export async function getReportDirectory(): Promise<ReportDirectory> {
     else for (const t of String(team ?? "").split(",")) teamRule.get(t.trim().toLowerCase())?.forEach((i) => ids.add(i));
     return ids;
   };
-  for (const m of mine.data ?? []) {
+  const mirrorTeam = new Map<string, string | null>();
+  for (const m of mine) {
     const email = String(m.email).toLowerCase();
-    byEmail[email] = { hrbps: [...partnersOf(email, m.team as string | null)] };
+    mirrorTeam.set(email, m.team);
+    byEmail[email] = { hrbps: [...partnersOf(email, m.team)] };
   }
-  for (const e of emps.data ?? []) {
+  // WeCare's row wins, but a row with no team must not wipe out what the mirror knows.
+  for (const e of emps) {
     const email = String(e.email).toLowerCase();
-    const ids = partnersOf(email, e.team as string | null);
-    byEmail[email] = { hrbps: [...ids] };
+    const team = e.team?.trim() ? e.team : mirrorTeam.get(email);
+    byEmail[email] = { hrbps: [...partnersOf(email, team)] };
   }
   return { hrbps, byEmail };
 }
