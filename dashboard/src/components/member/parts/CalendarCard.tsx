@@ -9,7 +9,7 @@ import { fmtDays, scorePeriod } from "@/lib/domain/policy";
 import { iso } from "@/lib/format";
 import { WEEKDAYS, type PageProps } from "../model";
 
-export function CalendarCard({ employee, view, today, oldest, month, setMonth, earliest, canAnswer, onAnswer, onWeek }: PageProps) {
+export function CalendarCard({ employee, view, today, oldest, month, setMonth, earliest, canAnswer, onAnswer, onWeek, history }: PageProps) {
   const statuses = employee.statuses;
   // WEEK OR MONTH (requested 22 Oct 2026). Month is the default; week is one row with room to read.
   const [mode, setMode] = useState<"month" | "week">("month");
@@ -39,9 +39,23 @@ export function CalendarCard({ employee, view, today, oldest, month, setMonth, e
 
   const isThisMonth = iso(first) === iso(startOfMonth(parseISO(today)));
   const isThisWeek = iso(weekStart) === iso(thisWeek);
-  const prevDisabled = mode === "week" ? weekStart <= firstWeek : first <= earliest;
+  const atEdge = mode === "week" ? weekStart <= firstWeek : first <= earliest;
+  // At the first loaded month, going back fetches three more instead of stopping.
+  const canLoad = !!history && !history.full && !history.loading;
+  const prevDisabled = atEdge && !canLoad;
+  const wantBack = useRef(false);
   const nextDisabled = mode === "week" ? weekStart >= thisWeek : first >= startOfMonth(parseISO(today));
-  const step = (delta: number) => (mode === "week" ? setWeekStart((w) => addDays(w, 7 * delta)) : setMonth((mm) => addMonths(mm, delta)));
+  const stepRaw = (delta: number) => (mode === "week" ? setWeekStart((w) => addDays(w, 7 * delta)) : setMonth((mm) => addMonths(mm, delta)));
+  // Back at the first loaded month asks for three more, then carries on into the one that was wanted.
+  const step = (delta: number) => {
+    if (delta < 0 && atEdge) { if (canLoad) { wantBack.current = true; history?.load(); } return; }
+    stepRaw(delta);
+  };
+  useEffect(() => {
+    if (history?.loading || !wantBack.current) return;
+    wantBack.current = false;
+    if (!atEdge) stepRaw(-1);
+  }, [history?.loading, atEdge]); // eslint-disable-line react-hooks/exhaustive-deps
   const goNow = () => (mode === "week" ? setWeekStart(thisWeek) : setMonth(() => startOfMonth(parseISO(today))));
 
   // Keyboard: arrows move, W/M switch, T comes back. Never while typing, inside a
@@ -88,7 +102,7 @@ export function CalendarCard({ employee, view, today, oldest, month, setMonth, e
             ))}
           </div>
           <button onClick={goNow} disabled={mode === "week" ? isThisWeek : isThisMonth} className={`px-4 h-10 text-[13px] font-medium disabled:opacity-40 ${focusRing}`} style={btnOutline}>Today</button>
-          <Tooltip label={mode === "week" ? "Previous week" : "Previous month"} shortcut="←"><button onClick={() => step(-1)} disabled={prevDisabled} aria-label={mode === "week" ? "Previous week" : "Previous month"} className={`w-10 h-10 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.text2 }}><ChevronLeft size={19} /></button></Tooltip>
+          <Tooltip label={atEdge && canLoad ? "Load 3 earlier months" : mode === "week" ? "Previous week" : "Previous month"} shortcut="←"><button onClick={() => step(-1)} disabled={prevDisabled} aria-label={mode === "week" ? "Previous week" : "Previous month"} className={`w-10 h-10 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.text2 }}><ChevronLeft size={19} /></button></Tooltip>
           <Tooltip label={mode === "week" ? "Next week" : "Next month"} shortcut="→"><button onClick={() => step(1)} disabled={nextDisabled} aria-label={mode === "week" ? "Next week" : "Next month"} className={`w-10 h-10 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.text2 }}><ChevronRight size={19} /></button></Tooltip>
         </div>
       </div>

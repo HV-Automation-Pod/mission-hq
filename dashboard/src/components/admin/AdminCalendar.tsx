@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { addDays, addMonths, endOfMonth, format, parseISO, startOfMonth, startOfWeek } from "date-fns";
 import { motion, useReducedMotion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
@@ -19,9 +19,11 @@ import type { Employee } from "@/lib/domain/types";
  * about. Only the future is closed. Selection is the parent's, so it can live in
  * the URL.
  */
-export default function AdminCalendar({ employee, today, month, onMonth, selected, onSelect, earliest }: {
+export default function AdminCalendar({ employee, today, month, onMonth, selected, onSelect, earliest, canLoadEarlier = false, loadingEarlier = false, onLoadEarlier }: {
   employee: Employee; today: string; month: Date; onMonth: (m: Date) => void;
   selected: string | null; onSelect: (day: string) => void; earliest: Date;
+  /** More months can be fetched: going back past the first loaded month does that instead of stopping. */
+  canLoadEarlier?: boolean; loadingEarlier?: boolean; onLoadEarlier?: () => void;
 }) {
   const reduce = useReducedMotion();
   const statuses = employee.statuses;
@@ -45,7 +47,16 @@ export default function AdminCalendar({ employee, today, month, onMonth, selecte
   ];
 
   const thisMonth = iso(first) === iso(startOfMonth(parseISO(today)));
-  const canPrev = first > earliest;
+  const atEdge = first <= earliest;
+  const canPrev = !atEdge || (canLoadEarlier && !loadingEarlier);
+  // Wait for the months to arrive, then step into the one that was asked for.
+  const wantBack = useRef(false);
+  useEffect(() => {
+    if (loadingEarlier || !wantBack.current) return;
+    wantBack.current = false;
+    if (first > earliest) onMonth(addMonths(first, -1));
+  }, [loadingEarlier, earliest]); // eslint-disable-line react-hooks/exhaustive-deps
+  const back = () => { if (!atEdge) { onMonth(addMonths(first, -1)); return; } wantBack.current = true; onLoadEarlier?.(); };
   const canNext = first < startOfMonth(parseISO(today));
 
   return (
@@ -57,7 +68,7 @@ export default function AdminCalendar({ employee, today, month, onMonth, selecte
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" style={{ minHeight: 40 }} disabled={thisMonth} onClick={() => onMonth(startOfMonth(parseISO(today)))}>Today</Button>
-          <Tooltip label="Previous month"><button onClick={() => onMonth(addMonths(first, -1))} disabled={!canPrev} aria-label="Previous month" className={`w-10 h-10 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.text2 }}><ChevronLeft size={19} /></button></Tooltip>
+          <Tooltip label={atEdge && canLoadEarlier ? "Load 3 earlier months" : "Previous month"}><button onClick={back} disabled={!canPrev} aria-label="Previous month" className={`w-10 h-10 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.text2 }}><ChevronLeft size={19} /></button></Tooltip>
           <Tooltip label="Next month"><button onClick={() => onMonth(addMonths(first, 1))} disabled={!canNext} aria-label="Next month" className={`w-10 h-10 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.text2 }}><ChevronRight size={19} /></button></Tooltip>
         </div>
       </div>

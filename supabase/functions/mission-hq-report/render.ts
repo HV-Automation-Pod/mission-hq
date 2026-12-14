@@ -6,18 +6,19 @@
 // message itself, and it is NOT split into a parent and a thread: forwarding a
 // message in Slack forwards that message only.
 //
-// LAYOUT: a header, a 2x2 summary grid, a one-line-per-department overview, then
-// everyone listed under their department. All of it is plain, always-visible
-// blocks. Collapsible containers were tried and dropped: they did not behave the
-// same in every Slack client, and a message that hides its data until something
-// is clicked is a poor thing to forward.
+// LAYOUT: deliberately short. A header, the period, one totals line, then one line
+// per person: name, department(s), days. An earlier version added a summary grid,
+// an overview and the dates for each person; the people who forward these found
+// it too long to read in Slack, so it is only the list. The exact dates stay in
+// the dashboard. All plain, always-visible blocks (collapsibles were tried and
+// dropped: they behave differently across Slack clients).
 //
 // One report is one message when it fits. Slack allows 50 blocks per message and
 // 3000 characters per section, so past that it continues in further top-level
 // messages, each headed with its place ("2 of 3") and each forwardable on its own.
 //
-// Grouped by department: it is how an HRBP thinks about "their" people, and the
-// dashboard has no reporting-manager data to group by.
+// An HRBP report is one list, most outstanding first. An everyone report is the
+// same list under each HRBP, since the admin forwards each HRBP their own part.
 // ===========================================================================
 
 export type ReportPerson = {
@@ -29,16 +30,20 @@ export type ReportPerson = {
   days: number;
   /** Already worded: "3, 4 and 5 December", or "Sep: 12 · Oct: 21". */
   detail: string;
+  /** Full attendance: how the days split, already worded ("Office 12 · Home 3 · Not answered 2"). Replaces the day count when present. */
+  summary?: string;
+  /** One person's report: a line per day, already worded ("Mon 8 Dec · Office"). */
+  journey?: string[];
 };
 
 export type Report = {
   /** "Everyone", or the HRBP's name. */
   title: string;
-  kind: "all" | "hrbp";
+  kind: "all" | "hrbp" | "person";
   people: ReportPerson[];
 };
 
-export type Context = { period: string; scope: string };
+export type Context = { period: string; scope: string; /** Add the dates after each person's count. Off by default: the list is shorter without them. */ dates?: boolean };
 export type Posted = { text: string; blocks: unknown[] };
 
 const NO_DEPARTMENT = "No department on file";
@@ -64,50 +69,26 @@ const hrbpsOf = (p: ReportPerson) => ((p.hrbps ?? []).length ? p.hrbps : [NO_HRB
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
 const count = (people: number, days: number) => `${plural(people, "person", "people")} · ${plural(days, "day")}`;
 
-type DeptGroup = { department: string; people: ReportPerson[]; days: number };
+const row = (p: ReportPerson, dates: boolean) =>
+  p.summary
+    ? `• *${esc(p.name)}* · ${esc(departmentsOf(p).join(", "))} · ${esc(p.summary)}${dates && p.detail ? ` (not answered: ${esc(p.detail)})` : ""}`
+    : `• *${esc(p.name)}* · ${esc(departmentsOf(p).join(", "))} · ${p.days} ${p.days === 1 ? "day" : "days"}${dates && p.detail ? ` (${esc(p.detail)})` : ""}`;
 
-function byDepartment(people: ReportPerson[]): DeptGroup[] {
-  const map = new Map<string, ReportPerson[]>();
-  for (const p of people) {
-    for (const key of departmentsOf(p)) map.set(key, [...(map.get(key) ?? []), p]);
-  }
-  return [...map.entries()]
-    .map(([department, ps]) => ({
-      department,
-      people: [...ps].sort((a, b) => b.days - a.days || a.name.localeCompare(b.name)),
-      days: ps.reduce((n, p) => n + p.days, 0),
-    }))
-    // Most outstanding first, with "no department" last: it needs somebody to find an owner.
-    .sort((a, b) => Number(a.department === NO_DEPARTMENT) - Number(b.department === NO_DEPARTMENT) || b.days - a.days || a.department.localeCompare(b.department));
-}
-
-const row = (p: ReportPerson) => `\u2022 *${esc(p.name)}*: ${p.days} ${p.days === 1 ? "day" : "days"} (${esc(p.detail)})`;
-
-/** One department's heading and people as text, split where it would pass a section's limit. */
-function departmentUnits(g: DeptGroup): string[] {
-  const head = `*${esc(g.department)}* \u00b7 ${count(g.people.length, g.days)}`;
+/** One person's days as text, split where it would pass a section's limit. */
+function journeyUnits(p: ReportPerson): string[] {
+  const lines = (p.journey ?? []).map((j) => `\u2022 ${esc(j)}`);
+  if (!lines.length) return ["No days to show in this period."];
   const out: string[] = [];
-  let cur = head;
-  for (const p of g.people) {
-    const line = row(p);
-    if (cur.length + line.length + 1 > SECTION_MAX) { out.push(cur); cur = `*${esc(g.department)}* (continued)`; }
-    cur += `\n${line}`;
+  let cur = "";
+  for (const line of lines) {
+    if (cur && cur.length + line.length + 1 > SECTION_MAX) { out.push(cur); cur = ""; }
+    cur += (cur ? "\n" : "") + line;
   }
   out.push(cur);
   return out;
 }
 
-/** Fold texts together up to the character limit, so a few small ones share one block. */
-function pack(parts: string[], sep = "\n\n"): string[] {
-  const out: string[] = [];
-  let cur = "";
-  for (const u of parts) {
-    if (cur && cur.length + u.length + sep.length > SECTION_MAX) { out.push(cur); cur = ""; }
-    cur += (cur ? sep : "") + u;
-  }
-  if (cur) out.push(cur);
-  return out;
-}
+const byDays = (people: ReportPerson[]) => [...people].sort((a, b) => b.days - a.days || a.name.localeCompare(b.name));
 
 /** People under each of their HRBPs (a person with two is under both), "no HRBP" last. */
 function byHrbp(people: ReportPerson[]): [string, ReportPerson[]][] {
@@ -116,20 +97,32 @@ function byHrbp(people: ReportPerson[]): [string, ReportPerson[]][] {
   return [...by.entries()].sort((a, b) => Number(a[0] === NO_HRBP) - Number(b[0] === NO_HRBP) || a[0].localeCompare(b[0]));
 }
 
-/** What the overview lists: a line per department, or per HRBP in an everyone report. */
-function overviewLines(report: Report): string[] {
-  if (report.kind === "hrbp") {
-    return byDepartment(report.people).map((g) => `\u2022 *${esc(g.department)}*: ${count(g.people.length, g.days)}`);
+/** A heading and its people as text, split where it would pass a section's limit. */
+function listUnits(heading: string | null, people: ReportPerson[], dates: boolean): string[] {
+  const out: string[] = [];
+  let cur = heading ?? "";
+  for (const p of byDays(people)) {
+    const line = row(p, dates);
+    if (cur && cur.length + line.length + 1 > SECTION_MAX) { out.push(cur); cur = heading ? `${heading} (continued)` : ""; }
+    cur += (cur ? "\n" : "") + line;
   }
-  return byHrbp(report.people)
-    .map(([hrbp, ps]) => `\u2022 *${esc(hrbp)}*: ${count(ps.length, ps.reduce((n, p) => n + p.days, 0))}`);
+  if (cur) out.push(cur);
+  return out;
 }
 
-/** Everyone, under their department (and, in an everyone report, under their HRBP first). */
-function detailUnits(report: Report): string[] {
-  if (report.kind === "hrbp") return byDepartment(report.people).flatMap(departmentUnits);
-  return byHrbp(report.people)
-    .flatMap(([hrbp, ps]) => [`:busts_in_silhouette: *HRBP: ${esc(hrbp)}*`, ...byDepartment(ps).flatMap(departmentUnits)]);
+/** Everyone, as one list (an HRBP's report) or one list per HRBP (an everyone report). */
+function listBlocks(report: Report, dates: boolean): string[] {
+  if (report.kind === "person") return report.people[0] ? journeyUnits(report.people[0]) : [];
+  if (report.kind === "hrbp") return listUnits(null, report.people, dates);
+  return byHrbp(report.people).flatMap(([hrbp, ps]) =>
+    listUnits(`:busts_in_silhouette: *HRBP: ${esc(hrbp)}* · ${count(ps.length, ps.reduce((n, p) => n + p.days, 0))}`, ps, dates));
+}
+
+/** Who the person is and how their days add up, above their day-by-day list. */
+function personHead(p: ReportPerson): string {
+  const hrbps = hrbpsOf(p).join(", ");
+  const total = p.summary ?? `${p.days} unanswered ${p.days === 1 ? "day" : "days"}`;
+  return `*${esc(departmentsOf(p).join(", "))}* \u00b7 HRBP: ${esc(hrbps)}\n${esc(total)}`;
 }
 
 /** The report as one or more top-level messages, each forwardable on its own. */
@@ -137,76 +130,56 @@ export function buildMessages(report: Report, ctx: Context): Posted[] {
   const people = report.people.length;
   const days = report.people.reduce((n, p) => n + p.days, 0);
   const departments = new Set(report.people.flatMap(departmentsOf)).size;
-  const hrbps = new Set(report.people.flatMap(hrbpsOf)).size;
-  const worst = [...report.people].sort((a, b) => b.days - a.days || a.name.localeCompare(b.name))[0];
 
-  const overview = pack(overviewLines(report), "\n");
-  const details = pack(detailUnits(report));
+  const lists = listBlocks(report, ctx.dates === true);
 
-  // Header blocks differ for the first message; the rest only carry a header, a period line and a footer.
-  const FIRST = 5 + overview.length + 1; // header, period, summary, intro, "By ..." label, overview sections, divider
+  // The first message carries a header, the period and the totals; the rest a header, the period and a footer.
+  const FIRST = 3 + 1; // header, period, totals, footer
   const REST = 3;
   const pages: string[][] = [];
   let cur: string[] = [];
   let used = FIRST;
-  for (const text of details) {
-    if (cur.length && used + 2 > BLOCKS_MAX) { pages.push(cur); cur = []; used = REST; }
-    cur.push(text); used += 2; // a section and the divider before it
+  for (const text of lists) {
+    if (cur.length && used + 1 > BLOCKS_MAX) { pages.push(cur); cur = []; used = REST; }
+    cur.push(text); used += 1;
   }
   pages.push(cur);
 
-  const base = report.kind === "hrbp" ? `Attendance report \u00b7 ${report.title}` : "Attendance report \u00b7 Everyone";
+  const base = report.kind === "all" ? "Attendance report · Everyone" : `Attendance report · ${report.title}`;
 
   return pages.map((page, i) => {
     const headline = pages.length > 1 ? `${base} (${i + 1} of ${pages.length})` : base;
     const blocks: unknown[] = [
       { type: "header", text: { type: "plain_text", text: headline.slice(0, 150) } },
-      { type: "section", text: { type: "mrkdwn", text: `*${esc(ctx.period)}* \u00b7 ${esc(ctx.scope)}` } },
+      { type: "section", text: { type: "mrkdwn", text: `*${esc(ctx.period)}* · ${esc(ctx.scope)}` } },
     ];
 
     if (i === 0) {
-      if (people === 0) {
-        blocks.push({ type: "section", text: { type: "mrkdwn", text: "Nobody has unanswered days in this period and scope. Nothing to follow up." } });
-      } else {
-        blocks.push({
-          type: "section",
-          fields: [
-            { type: "mrkdwn", text: `*People to follow up*\n${people.toLocaleString("en-IN")}` },
-            { type: "mrkdwn", text: `*Unanswered days*\n${days.toLocaleString("en-IN")}` },
-            report.kind === "all"
-              ? { type: "mrkdwn", text: `*HRBPs*\n${hrbps.toLocaleString("en-IN")}` }
-              : { type: "mrkdwn", text: `*Departments*\n${departments.toLocaleString("en-IN")}` },
-            { type: "mrkdwn", text: `*Most outstanding*\n${esc(worst.name)} \u00b7 ${worst.days} ${worst.days === 1 ? "day" : "days"}` },
-          ],
-        });
-        blocks.push({
-          type: "section",
-          text: {
-            type: "mrkdwn",
-            text: report.kind === "hrbp"
-              ? "Please follow up with these people on their unanswered attendance check-ins. Everyone is listed by department below."
-              : "Unanswered attendance check-ins, by HRBP. Everyone is listed below.",
-          },
-        });
-        blocks.push({ type: "section", text: { type: "mrkdwn", text: report.kind === "hrbp" ? "*Overview by department*" : "*Overview by HRBP*" } });
-        for (const text of overview) blocks.push({ type: "section", text: { type: "mrkdwn", text } });
-        // Rows can add up to more than the headline when somebody is under two of them; say so once.
-        const shared = report.kind === "hrbp" ? report.people.some((p) => departmentsOf(p).length > 1) : report.people.some((p) => hrbpsOf(p).length > 1);
-        if (shared) {
-          blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: `People in more than one ${report.kind === "hrbp" ? "department" : "HRBP's team"} are listed under each, so these rows can add up to more than the totals above.` }] });
-        }
-      }
+      blocks.push({
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: report.kind === "person" && report.people[0]
+            ? personHead(report.people[0])
+            : people === 0
+              ? "Nobody has unanswered days in this period and scope. Nothing to follow up."
+              : `*${count(people, days)}* unanswered, across ${plural(departments, "department")}`,
+        },
+      });
     }
 
-    for (const text of page) {
-      blocks.push({ type: "divider" });
-      blocks.push({ type: "section", text: { type: "mrkdwn", text } });
+    for (const text of page) blocks.push({ type: "section", text: { type: "mrkdwn", text } });
+    // A person under two HRBPs is listed under each, so the groups can add up to more than the total; say so once.
+    if (i === 0 && report.kind === "all" && report.people.some((p) => hrbpsOf(p).length > 1)) {
+      blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "People with more than one HRBP are listed under each, so the groups can add up to more than the total." }] });
     }
     blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "Sent from the MissionHQ dashboard" }] });
 
     const fallback = people === 0
       ? `${headline}: ${ctx.period}. Nothing to follow up.`
-      : `${headline}: ${ctx.period}. ${plural(people, "person", "people")} with ${plural(days, "unanswered day")}, across ${plural(departments, "department")}.`;
+      : report.kind === "person"
+        ? `${headline}: ${ctx.period}. ${report.people[0].summary ?? plural(days, "unanswered day")}.`
+        : `${headline}: ${ctx.period}. ${plural(people, "person", "people")} with ${plural(days, "unanswered day")}.`;
     return { text: fallback, blocks };
   });
 }

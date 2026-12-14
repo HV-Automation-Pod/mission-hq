@@ -60,7 +60,7 @@ export default function DirectoryTab() {
         <Card className="!p-6">
           <h2 className="text-[22px] font-semibold tracking-tight">Accounts to review</h2>
           <SearchInput className="mt-5" label="Search" placeholder="Name or email" value={query} onChange={setQuery} />
-          <ul className="mt-5 space-y-1.5 max-h-[520px] overflow-y-auto pr-1" aria-label="Accounts to review">
+          <ul className="mt-5 space-y-1.5 max-h-[520px] overflow-y-auto overscroll-contain pr-1" aria-label="Accounts to review">
             {shown.map((r) => {
               const on = r.email === current?.email;
               const name = r.full_name || r.slack_name || r.email;

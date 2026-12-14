@@ -6,6 +6,8 @@ import { readCache, writeCache } from "./cache";
 export const DEFAULT_DAYS = 90;
 /** The whole archive (it starts in May 2025), for an admin who asks for earlier months. The server allows up to 1000. */
 export const FULL_HISTORY_DAYS = 800;
+/** How much further back each "load earlier months" goes: three months, so each step stays quick. */
+export const HISTORY_STEP_DAYS = 90;
 
 /**
  * The attendance payload for whoever is signed in, with allowances resolved per

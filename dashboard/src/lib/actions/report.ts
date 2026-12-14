@@ -22,10 +22,12 @@ const clip = (s: unknown, n: number) => String(s ?? "").slice(0, n);
 function clean(report: SlackReport): SlackReport {
   return {
     title: clip(report.title, 120),
-    kind: report.kind === "hrbp" ? "hrbp" : "all",
+    kind: report.kind === "hrbp" || report.kind === "person" ? report.kind : "all",
     people: (report.people ?? []).slice(0, MAX_PEOPLE).map((p) => ({
       name: clip(p.name, 120), department: clip(p.department, 160), hrbps: (p.hrbps ?? []).slice(0, 5).map((h) => clip(h, 120)),
       days: Math.max(0, Math.round(Number(p.days) || 0)), detail: clip(p.detail, 200),
+      ...(p.summary ? { summary: clip(p.summary, 200) } : {}),
+      ...(Array.isArray(p.journey) ? { journey: p.journey.slice(0, 400).map((j) => clip(j, 80)) } : {}),
     })),
   };
 }
@@ -56,6 +58,7 @@ export async function sendReportToSlack(input: SlackReportRequest): Promise<Acti
           to_email: viewer.email,
           period: clip(input.period, 80),
           scope: clip(input.scope, 200),
+          dates: input.dates === true,
           reports: input.reports.map(clean),
         }),
         signal: AbortSignal.timeout(150_000),

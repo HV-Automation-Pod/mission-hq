@@ -45,7 +45,7 @@ function useRecord(email: string, day: string | null, statusNow: string | undefi
 }
 
 export default function MemberPage() {
-  const { route, employees, people, dates, today, viewer, go, setFilter, openDialog } = useAdmin();
+  const { route, employees, people, dates, today, viewer, go, setFilter, openDialog, history } = useAdmin();
   const email = route.member as string;
   const employee = employees.find((e) => e.email === email);
   const person = people.get(email);
@@ -123,6 +123,7 @@ export default function MemberPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 mt-6 items-start">
         <AdminCalendar employee={employee} today={today} month={month} onMonth={setMonth} earliest={earliest}
+          canLoadEarlier={!history.full} loadingEarlier={history.loading} onLoadEarlier={() => void history.load()}
           selected={day} onSelect={(d) => setFilter({ day: d })} />
 
         <div className="space-y-6 min-w-0">

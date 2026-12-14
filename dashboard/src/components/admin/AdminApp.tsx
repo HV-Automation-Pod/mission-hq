@@ -22,6 +22,8 @@ import AnalyticsPage from "./pages/AnalyticsPage";
 import AttentionPage from "./pages/AttentionPage";
 import AdministrationPage from "./pages/AdministrationPage";
 import CorrectionDialog from "./dialogs/CorrectionDialog";
+import { historyComplete } from "@/lib/domain/analytics";
+import { FULL_HISTORY_DAYS } from "@/lib/api/attendance";
 import { ExportReportDialog } from "./dialogs/ExportReportDialog";
 import { GrantDialog, ManageAccessDialog } from "./dialogs/AccessDialogs";
 import { MembersDialog, RosterDialog } from "./dialogs/GroupDialogs";
@@ -35,7 +37,7 @@ import OperationDialog from "./dialogs/OperationDialog";
  * same policy code as the member view and the Slack report, so there is one
  * answer to "what is this person's score" on every screen.
  */
-export default function AdminApp({ employees, dates, viewer: viewerProp, statusOptions, lastUpdated, refreshing, onRefresh: onRefreshProp, fullHistory, onLoadHistory, onMyView }: {
+export default function AdminApp({ employees, dates, viewer: viewerProp, statusOptions, lastUpdated, refreshing, onRefresh: onRefreshProp, windowDays, onLoadHistory, onMyView }: {
   employees: Employee[];
   dates: string[];
   viewer: { email: string; canEdit: boolean; canManageAccess: boolean };
@@ -43,8 +45,9 @@ export default function AdminApp({ employees, dates, viewer: viewerProp, statusO
   lastUpdated: Date | null;
   refreshing: boolean;
   onRefresh: () => Promise<void>;
-  fullHistory: boolean;
-  onLoadHistory: () => Promise<void>;
+  /** How many days back the data was asked for. */
+  windowDays: number;
+  onLoadHistory: (all?: boolean) => Promise<void>;
   onMyView: () => void;
 }) {
   // The parent builds `viewer` and `onRefresh` inline, so they are new on every
@@ -94,9 +97,12 @@ export default function AdminApp({ employees, dates, viewer: viewerProp, statusO
 
   const openMember = useCallback((email: string, day?: string | null) => go({ page: "people", member: email, day: day ?? null }), [go]);
 
-  const loadHistory = useCallback(async () => {
+  // Nothing earlier exists once the window reaches past the first day of data (a few days of slack for a weekend).
+  const fullHistory = historyComplete(dates, today, windowDays, FULL_HISTORY_DAYS);
+
+  const loadHistory = useCallback(async (all = false) => {
     setLoadingHistory(true);
-    try { await onLoadHistory(); notify("Earlier months loaded"); }
+    try { await onLoadHistory(all); notify(all ? "All earlier months loaded" : "Earlier months loaded"); }
     catch { notify("Earlier months could not be loaded. Try again.", "error"); }
     finally { setLoadingHistory(false); }
   }, [onLoadHistory, notify]);
@@ -108,10 +114,10 @@ export default function AdminApp({ employees, dates, viewer: viewerProp, statusO
   const filters = useMemo(() => ({ dept: route.dept, site: route.site }), [route.dept, route.site]);
   const ctx = useMemo<AdminCtx>(() => ({
     employees, dates, today, viewer, statusOptions, admin, adminError, reloadAdmin, refresh: onRefresh, refreshing, lastUpdated, people,
-    history: { full: fullHistory, loading: loadingHistory, load: loadHistory },
+    history: { full: fullHistory, loading: loadingHistory, load: loadHistory, days: windowDays },
     filters, route, go, setFilter, openMember, dialog, openDialog: setDialog, notify,
   }), [employees, dates, today, viewer, statusOptions, admin, adminError, reloadAdmin, onRefresh, refreshing, lastUpdated, people,
-    fullHistory, loadingHistory, loadHistory, filters, route, go, setFilter, openMember, dialog, notify]);
+    fullHistory, loadingHistory, loadHistory, windowDays, filters, route, go, setFilter, openMember, dialog, notify]);
 
   const name = employees.find((e) => e.email === viewer.email)?.name || admin?.people.find((p) => p.email === viewer.email)?.full_name || viewer.email.split("@")[0];
   const access: Access = { canEdit: viewer.canEdit, canManageAccess: viewer.canManageAccess };
@@ -201,15 +207,19 @@ export default function AdminApp({ employees, dates, viewer: viewerProp, statusO
 
       <AnimatePresence>{dialog && <Modal key={dialog.type} label={dialogLabel} width={dialog.type === "correct" ? 720 : 640} onClose={close}>{dialogBody}</Modal>}</AnimatePresence>
 
-      <AnimatePresence>
-        {toast && (
-          <motion.div key={toast.id} role="status" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.22 }}
-            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-2.5 px-4 py-3 rounded-xl text-[13px] font-medium max-w-[min(560px,92vw)]"
-            style={{ background: toast.tone === "error" ? C.bad : C.text, color: "#fff", boxShadow: "var(--shadow-lg)" }}>
-            {toast.tone === "error" ? <TriangleAlert size={15} /> : <Check size={15} style={{ color: "#86EFAC" }} />} {toast.message}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* A full-width row that centres the pill on the screen. The pill cannot centre itself with a translate:
+          the animation owns its transform, and it would override that. */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[60] flex justify-center px-4">
+        <AnimatePresence>
+          {toast && (
+            <motion.div key={toast.id} role="status" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.22 }}
+              className="pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl text-[13px] font-medium max-w-[min(560px,92vw)]"
+              style={{ background: toast.tone === "error" ? C.bad : C.text, color: "#fff", boxShadow: "var(--shadow-lg)" }}>
+              {toast.tone === "error" ? <TriangleAlert size={15} /> : <Check size={15} style={{ color: "#86EFAC" }} />} {toast.message}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </AdminProvider>
   );
 }

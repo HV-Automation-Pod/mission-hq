@@ -104,7 +104,7 @@ export function Select({ value, onChange, options, label, hideLabel = false, cla
             </div>
           </div>
         )}
-        <ul ref={listRef} id={listId} role="listbox" aria-label={label} className="overflow-y-auto py-1.5 min-h-0">
+        <ul ref={listRef} id={listId} role="listbox" aria-label={label} className="overflow-y-auto overscroll-contain py-1.5 min-h-0">
           {shown.map((o, i) => {
             const on = o.value === value;
             return (

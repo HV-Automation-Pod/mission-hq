@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Download, Send } from "lucide-react";
-import { C, Bone, Button, ModalHeader, Pill, Tooltip, focusRing } from "@/components/ui";
+import { Download, Send } from "lucide-react";
+import { C, Bone, Button, ModalHeader, Pill, Select, Tooltip, focusRing } from "@/components/ui";
 import { fetchReportDirectory, peekReportDirectory, type ReportDirectory } from "@/lib/api/admin";
 import { sendReportToSlack } from "@/lib/actions/report";
 import type { SlackReport } from "@/lib/domain/report-types";
-import { ALL, formatDays, plural } from "@/lib/domain/analytics";
+import { ALL, countedDates, datesIn, formatDays, plural } from "@/lib/domain/analytics";
 import { format, parseISO } from "date-fns";
 import { useAdmin } from "../context";
 import { FilterBar, useScope } from "../ui";
@@ -29,7 +29,27 @@ const NO_HRBP = "";
 /** CSV download is built and kept, but hidden for now. Set to true to bring the buttons back. */
 const CSV_ENABLED = false;
 
-type Line = { hrbpIds: string[]; cells: (string | number)[]; department: string; name: string; days: string[] };
+type Line = {
+  hrbpIds: string[]; cells: (string | number)[]; department: string; name: string;
+  /** The days not answered. */
+  days: string[];
+  /** Every asked day in the period by what was answered, with the unanswered ones as "Not answered". */
+  tally: [string, number][];
+  /** One worded line per day, for a single person's report. */
+  journeyAll: string[]; journeyPending: string[];
+};
+
+const NOT_ANSWERED = "Not answered";
+const ORDER = ["Office", "Home", "Anywhere", "Leave"];
+/** "Office 12 · Home 3 · Not answered 2": office, home and leave first, the rest in between, unanswered last. */
+function summaryOf(tally: [string, number][]): string {
+  if (!tally.length) return "No days in this period";
+  const rank = (s: string) => (s === NOT_ANSWERED ? 999 : ORDER.includes(s) ? ORDER.indexOf(s) : 100);
+  return [...tally].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([s, n]) => `${s} ${n}`).join(" \u00b7 ");
+}
+
+type Cover = "pending" | "full";
+type Split = "none" | "hrbp";
 
 /** A few days are listed; many are summarised by month, which is what the HRBP can act on. */
 function detailOf(days: string[]): string {
@@ -60,15 +80,21 @@ function download(filename: string, lines: Line[], hrbpName: (ids: string[]) => 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "report";
 
 export function ExportReportDialog({ onClose }: { onClose: () => void }) {
-  const { route, notify } = useAdmin();
+  const { route, notify, history, dates: loadedDates, today } = useAdmin();
   // Opened from Needs attention, so it starts where that page does: everything outstanding.
   const scope = useScope(undefined, { allByDefault: true });
   const { period } = scope;
+  // Starts on the last 90 days and stays there: going further back is the admin's choice (in the period picker).
   const [dir, setDir] = useState<ReportDirectory | null>(() => peekReportDirectory());
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [everyone, setEveryone] = useState(false);
   const [leavers, setLeavers] = useState(false);
+  const [dates, setDates] = useState(false);
+  // The choices, in the order they are asked: who, what to show, and how to send it.
+  const [person, setPerson] = useState("");
+  const [cover, setCover] = useState<Cover>("pending");
+  const [split, setSplit] = useState<Split>("none");
   // Which Slack send is running ("all", an HRBP id, or "hrbps"), and how the last one went.
   const [sending, setSending] = useState<string | null>(null);
   const [slackNote, setSlackNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -83,27 +109,56 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
     return () => { live = false; };
   }, [attempt]);
 
+  // Everybody the filters leave in, to pick one from. A person picked then filtered out falls back to "everyone".
+  const people = useMemo(() => [
+    { value: "", label: "Everyone in the filters above" },
+    ...scope.rows.filter((r) => leavers || !r.left || r.employee.email.toLowerCase() === person)
+      .map((r) => ({ value: r.employee.email.toLowerCase(), label: r.left ? `${r.name} (left)` : r.name, hint: r.employee.department || undefined }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+  ], [scope.rows, leavers, person]);
+  const who = people.some((o) => o.value === person) ? person : "";
+  const whoName = people.find((o) => o.value === who)?.label ?? "";
+
   const all = useMemo<Line[]>(() => {
     if (!dir) return [];
+    const inPeriod = datesIn(loadedDates, period);
     return scope.rows.flatMap((r) => {
-      // Leavers are not asked, so they are left out unless asked for.
+      const email = r.employee.email.toLowerCase();
+      if (who && email !== who) return [];
+      // Leavers are not asked, so they are left out unless asked for (or picked by name).
       const left = r.left;
-      if (left && !leavers) return [];
+      if (left && !leavers && !who) return [];
       const days = r.missing.filter((d) => d >= period.from && d <= period.to);
-      if (!(CSV_ENABLED && everyone) && days.length === 0) return [];
-      const info = dir.byEmail[r.employee.email.toLowerCase()];
+
+      const tally = new Map<string, number>();
+      const journeyAll: string[] = [];
+      const journeyPending: string[] = [];
+      for (const d of countedDates(r.employee, inPeriod, today)) {
+        const status = r.employee.statuses[d];
+        if (!status) continue; // not asked that day
+        const label = status === "Pending" ? NOT_ANSWERED : status;
+        tally.set(label, (tally.get(label) ?? 0) + 1);
+        const line = `${format(parseISO(d), "EEE d MMM")} · ${label}`;
+        journeyAll.push(line);
+        if (status === "Pending") journeyPending.push(line);
+      }
+
+      // "Days not answered" lists only people who owe one; "full attendance" lists everyone asked. A picked person is always shown.
+      const include = who ? true : cover === "pending" ? days.length > 0 : tally.size > 0 || (CSV_ENABLED && everyone);
+      if (!include) return [];
+      const info = dir.byEmail[email];
       return [{
         hrbpIds: info?.hrbps ?? [],
         department: r.employee.department || "",
         name: left ? `${r.name} (left)` : r.name,
-        days,
+        days, tally: [...tally.entries()], journeyAll, journeyPending,
         cells: [
           left ? `${r.name} (left)` : r.name, r.employee.email, r.person?.emp_id ?? "", r.employee.department || "", r.site,
           days.length, formatDays(days), r.score.prompted, r.score.pct ?? "",
         ],
       }];
     });
-  }, [dir, scope.rows, period.from, period.to, everyone, leavers]);
+  }, [dir, scope.rows, loadedDates, today, period, everyone, leavers, who, cover]);
 
   const hrbpLabel = useMemo(() => {
     const names = new Map((dir?.hrbps ?? []).map((h) => [h.id, h.name]));
@@ -118,17 +173,18 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
     return by.has(NO_HRBP) ? [...named, { id: NO_HRBP, label: "No HRBP on file", lines: by.get(NO_HRBP)! }] : named;
   }, [all, dir]);
 
-  // The Slack message is for following up, so only people who owe an answer are in it, even if the file would list everyone.
-  const toReport = (title: string, kind: "all" | "hrbp", lines: Line[]): SlackReport => ({
+  const toReport = (title: string, kind: "all" | "hrbp" | "person", lines: Line[]): SlackReport => ({
     title, kind,
-    people: lines.filter((l) => l.days.length > 0).map((l) => ({
+    people: lines.map((l) => ({
       name: l.name, department: l.department, hrbps: l.hrbpIds.map((id) => hrbpLabel(id)), days: l.days.length, detail: detailOf(l.days),
+      ...(cover === "full" ? { summary: summaryOf(l.tally) } : {}),
+      ...(kind === "person" ? { journey: cover === "full" ? l.journeyAll : l.journeyPending } : {}),
     })),
   });
 
   const send = async (key: string, reports: SlackReport[]) => {
     setSending(key); setSlackNote(null);
-    const result = await sendReportToSlack({ period: period.label, scope: filters, reports });
+    const result = await sendReportToSlack({ period: period.label, scope: `${filters} · ${cover === "full" ? "Full attendance" : "Days not answered"}`, dates: dates && !who, reports });
     setSending(null);
     if (!result.ok) { setSlackNote({ tone: "error", text: result.error }); notify(result.error, "error"); return; }
     const failed = (result.failed as string[] | undefined) ?? [];
@@ -143,13 +199,14 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
     onClose();
   };
   // Every group with somebody in it gets its own message, including people with no HRBP on file: leaving them out would drop them silently.
-  const hrbpGroups = groups.filter((g) => g.lines.some((l) => l.days.length > 0));
-  const namedCount = hrbpGroups.filter((g) => g.id !== NO_HRBP).length;
-  const hasNoHrbp = hrbpGroups.some((g) => g.id === NO_HRBP);
+  const byHrbp = split === "hrbp" && !who;
+  const namedCount = groups.filter((g) => g.id !== NO_HRBP).length;
+  const hasNoHrbp = groups.some((g) => g.id === NO_HRBP);
 
   const unanswered = all.reduce((n, l) => n + l.days.length, 0);
   const stem = `attendance-${period.from}_to_${period.to}`;
   const filters = [route.dept !== ALL && route.dept, route.site !== ALL && route.site].filter(Boolean).join(" · ") || "All departments and locations";
+  const busy = sending !== null || history.loading;
 
   return (
     <div>
@@ -160,13 +217,34 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
           style={{ background: slackNote.tone === "error" ? C.badSoft : C.officeSoft, color: slackNote.tone === "error" ? C.bad : C.office }}>{slackNote.text}</p>
       )}
 
+      {history.loading && (
+        <p role="status" className="mb-4 text-[13px]" style={{ color: C.muted }}>Loading earlier months. Sending is on hold until they are in.</p>
+      )}
+
       {/* The page's own filters, so the report can be adjusted without closing this. */}
       <FilterBar scope={scope} compact />
+      <div className="mb-6">
+        <Select label="Person" value={who} onChange={setPerson} options={people} placeholder="Everyone in the filters above" />
+      </div>
+
+      <Choice label="What should it show?" value={cover} onChange={setCover} options={[
+        { value: "pending", title: "Days not answered", hint: "Only the days someone has not replied to. Best for chasing." },
+        { value: "full", title: "Full attendance", hint: "Every day in the period: office, home, leave and not answered." },
+      ]} />
+
+      {!who && (
+        <Choice label="How should it be sent?" value={split} onChange={setSplit} options={[
+          { value: "none", title: "One message", hint: "Everyone in a single message." },
+          { value: "hrbp", title: "One message per HRBP", hint: "Each HRBP's people on their own, ready to forward." },
+        ]} />
+      )}
 
       <div className="flex flex-wrap items-center gap-2.5">
         <span className="text-[13px]" style={{ color: C.muted }}>Also include</span>
         {CSV_ENABLED && <Chip on={everyone} onToggle={() => setEveryone((v) => !v)} label="People with nothing outstanding" hint="Off: only people with unanswered days in this period." />}
-        <Chip on={leavers} onToggle={() => setLeavers((v) => !v)} label="People who have left" hint="Off: leavers are never asked, so they are left out." />
+        {!who && <Chip on={leavers} onToggle={() => setLeavers((v) => !v)} label="People who have left" hint="Off: leavers are never asked, so they are left out." />}
+        {!who && <Chip on={dates} onToggle={() => setDates((v) => !v)} align="end" label="The dates" hint="Adds the dates of the days not answered after each name. Off keeps the message short." />}
+        {who && <span className="text-[13px]" style={{ color: C.text2 }}>This report lists the person&apos;s days one by one.</span>}
       </div>
 
       <div className="mt-6">
@@ -180,7 +258,7 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
           <div role="status" aria-label="Loading HRBPs">
             <Bone w={180} h={13} className="mb-3" />
             <ul style={{ borderTop: `1px solid ${C.border}` }}>
-              {[0, 1, 2, 3, 4].map((i) => (
+              {[0, 1, 2].map((i) => (
                 <li key={i} className="flex items-center gap-4 py-4" style={{ borderBottom: `1px solid ${C.border}`, minHeight: 80 }}>
                   <div className="flex-1"><Bone w={150} h={16} /><Bone w={240} h={12} className="mt-2" /></div>
                   <Bone w={96} h={26} className="!rounded-full" /><Bone w={84} h={40} className="!rounded-[10px]" /><Bone w={96} h={40} className="!rounded-[10px]" />
@@ -189,25 +267,30 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
             </ul>
           </div>
         ) : all.length === 0 ? (
-          <p className="text-[14px]" style={{ color: C.text2 }}>Nobody has unanswered days in this period and scope. Nothing to export.</p>
+          <p className="text-[14px]" style={{ color: C.text2 }}>{cover === "pending" ? "Nobody has unanswered days in this period and scope. Nothing to send." : "No attendance in this period and scope. Nothing to send."}</p>
         ) : (
           <>
-            <p className="text-[13px] mb-3" style={{ color: C.text2 }}>{plural(all.length, "person", "people")} · {plural(unanswered, "unanswered day")}</p>
+            <p className="text-[13px] mb-3" style={{ color: C.text2 }}>
+              {who ? `${whoName} · ${plural(unanswered, "unanswered day")}` : `${plural(all.length, "person", "people")} · ${plural(unanswered, "unanswered day")}`}
+            </p>
             <ul style={{ borderTop: `1px solid ${C.border}` }}>
-              <Row title="Everyone" sub="All HRBPs in one message" count={all.length} onDownload={CSV_ENABLED ? () => download(`${stem}.csv`, all, hrbpName) : undefined}
-                onSlack={() => void send("all", [toReport("Everyone", "all", all)])} busy={sending === "all"} locked={sending !== null} />
-              {groups.map((g) => (
-                <Row key={g.id || "none"} title={g.label} sub={g.id === NO_HRBP ? "Teams with no partner assigned" : "Their people, ready to forward"} count={g.lines.length}
+              {!byHrbp ? (
+                <Row title={who ? whoName : "Everyone"} pill={who ? "1 person" : plural(all.length, "person", "people")}
+                  sub={who ? (cover === "full" ? "Every day in this period" : "The days not answered") : split === "none" ? "All HRBPs in one message" : ""}
+                  onDownload={CSV_ENABLED ? () => download(`${stem}.csv`, all, hrbpName) : undefined}
+                  onSlack={() => void send("all", [toReport(who ? whoName : "Everyone", who ? "person" : "all", all)])} busy={sending === "all"} locked={busy} />
+              ) : groups.map((g) => (
+                <Row key={g.id || "none"} title={g.label} pill={plural(g.lines.length, "person", "people")} sub={g.id === NO_HRBP ? "Teams with no partner assigned" : "Their people, ready to forward"}
                   onDownload={CSV_ENABLED ? () => download(`${stem}-${slug(g.label)}.csv`, g.lines, hrbpName) : undefined}
-                  onSlack={() => void send(g.id || "none", [toReport(g.label, "hrbp", g.lines)])} busy={sending === (g.id || "none")} locked={sending !== null} />
+                  onSlack={() => void send(g.id || "none", [toReport(g.label, "hrbp", g.lines)])} busy={sending === (g.id || "none")} locked={busy} />
               ))}
             </ul>
-            {hrbpGroups.length > 1 && (
+            {byHrbp && groups.length > 1 && (
               <div className="mt-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl px-4 py-3" style={{ background: C.inset }}>
                 {/* The text gives way, not the button: it stays on the right and only stacks on a narrow screen. */}
                 <span className="text-[13px] min-w-0 sm:flex-1" style={{ color: C.text2 }}>One message per HRBP, {namedCount} in all{hasNoHrbp ? ", and one for people with no HRBP on file" : ""}.</span>
-                <Button disabled={sending !== null} aria-busy={sending === "hrbps"}
-                  onClick={() => void send("hrbps", hrbpGroups.map((g) => toReport(g.label, "hrbp", g.lines)))} className="!min-h-[40px] !px-4 !text-[13px] min-w-[200px] whitespace-nowrap shrink-0">
+                <Button disabled={busy} aria-busy={sending === "hrbps"}
+                  onClick={() => void send("hrbps", groups.map((g) => toReport(g.label, "hrbp", g.lines)))} className="!min-h-[40px] !px-4 !text-[13px] min-w-[200px] whitespace-nowrap shrink-0">
                   {sending === "hrbps" ? <Spinner /> : <Send size={14} />} {sending === "hrbps" ? "Sending" : "Send all to my Slack"}
                 </Button>
               </div>
@@ -219,14 +302,14 @@ export function ExportReportDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Row({ title, sub, count, onDownload, onSlack, busy, locked }: { title: string; sub: string; count: number; onDownload?: () => void; onSlack: () => void; busy: boolean; locked: boolean }) {
+function Row({ title, sub, pill, onDownload, onSlack, busy, locked }: { title: string; sub: string; pill: string; onDownload?: () => void; onSlack: () => void; busy: boolean; locked: boolean }) {
   return (
     <li className="flex items-center gap-4 py-4" style={{ borderBottom: `1px solid ${C.border}` }}>
       <div className="min-w-0 flex-1">
         <div className="text-[15px] font-semibold truncate">{title}</div>
-        <div className="text-[12px] mt-1" style={{ color: C.muted }}>{sub}</div>
+        {sub && <div className="text-[12px] mt-1" style={{ color: C.muted }}>{sub}</div>}
       </div>
-      <Pill color={C.text2} bg={C.inset}>{plural(count, "person", "people")}</Pill>
+      <Pill color={C.text2} bg={C.inset}>{pill}</Pill>
       {onDownload && <Button variant="outline" onClick={onDownload} className="!min-h-[40px] !px-4 !text-[13px]"><Download size={14} /> CSV</Button>}
       <Tooltip label="Sends this report to you on Slack. Nothing goes to the HRBP." side="top" align="end" width={210}>
         {/* A fixed width, and the spinner takes the icon's place, so sending does not shift the row. */}
@@ -238,13 +321,36 @@ function Row({ title, sub, count, onDownload, onSlack, busy, locked }: { title: 
   );
 }
 
-function Chip({ on, onToggle, label, hint }: { on: boolean; onToggle: () => void; label: string; hint: string }) {
+/** Pick one of a few, each explained. The border is the same width selected or not, so choosing never moves anything. */
+function Choice<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: { value: T; title: string; hint: string }[] }) {
   return (
-    <Tooltip label={hint} side="bottom">
+    <div className="mb-5">
+      <div className="text-[13px] mb-2" style={{ color: C.muted }} id={`choice-${label}`}>{label}</div>
+      <div role="radiogroup" aria-labelledby={`choice-${label}`} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {options.map((o) => {
+          const on = o.value === value;
+          return (
+            <button key={o.value} type="button" role="radio" aria-checked={on} onClick={() => onChange(o.value)}
+              className={`text-left rounded-xl px-4 py-3 transition-colors ${focusRing}`}
+              style={{ background: on ? C.selected : C.surface, border: `1.5px solid ${on ? C.primary : C.border}` }}>
+              <span className="block text-[14px] font-semibold" style={{ color: on ? C.primary : C.text }}>{o.title}</span>
+              <span className="block text-[12px] mt-0.5 leading-snug" style={{ color: C.muted }}>{o.hint}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Chip({ on, onToggle, label, hint, align }: { on: boolean; onToggle: () => void; label: string; hint: string; align?: "center" | "end" }) {
+  return (
+    <Tooltip label={hint} side="bottom" align={align} width={240}>
+      {/* Same weight, padding and border selected or not: only the colours change, so toggling never moves the label. */}
       <button type="button" role="checkbox" aria-checked={on} onClick={onToggle}
-        className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[13px] transition-colors ${focusRing}`}
-        style={{ background: on ? C.selected : C.surface, border: `1px solid ${on ? C.primary : C.border}`, color: on ? C.primary : C.text2, fontWeight: on ? 600 : 400 }}>
-        <span aria-hidden className="w-3.5 flex-shrink-0">{on ? <Check size={13} /> : null}</span>{label}
+        className={`inline-flex items-center h-8 px-3.5 rounded-full text-[13px] font-medium transition-colors ${focusRing}`}
+        style={{ background: on ? C.primary : C.surface, border: `1px solid ${on ? C.primary : C.border}`, color: on ? "#FFFFFF" : C.text2 }}>
+        {label}
       </button>
     </Tooltip>
   );

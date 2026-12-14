@@ -15,7 +15,7 @@
  *
  * A day still Pending TODAY is left out of every rate: it is not a miss yet.
  */
-import { isValid, format, parseISO, startOfWeek } from "date-fns";
+import { addDays, differenceInCalendarDays, isValid, format, parseISO, startOfWeek } from "date-fns";
 import { DAY_WEIGHTS, scorePeriod, type PeriodScore } from "@/lib/domain/policy";
 import { calculateWeeklyCompliance } from "@/lib/domain/scoring";
 import type { Employee } from "@/lib/domain/types";
@@ -38,7 +38,16 @@ export function inScope(e: Employee, p: Person | undefined, f: Filters): boolean
 export type Period = { key: string; label: string; from: string; to: string };
 
 /** The months the data reaches back through, newest first, plus the whole span. */
-export function periodsFor(dates: string[], today: string): Period[] {
+/** The first day the loaded data reaches. */
+export const earliestOf = (dates: string[]) => dates.reduce<string | undefined>((m, d) => (m === undefined || d < m ? d : m), undefined);
+
+/** Nothing earlier exists once the window reaches past the first day of data (a few days of slack for a weekend). */
+export function historyComplete(dates: string[], today: string, windowDays: number, maxDays: number): boolean {
+  const first = earliestOf(dates);
+  return windowDays >= maxDays || (first !== undefined && first > format(addDays(parseISO(today), -(windowDays - 1) + 5), "yyyy-MM-dd"));
+}
+
+export function periodsFor(dates: string[], today: string, complete = false): Period[] {
   if (dates.length === 0) return [];
   const sorted = [...dates].sort();
   const out: Period[] = [];
@@ -51,7 +60,15 @@ export function periodsFor(dates: string[], today: string): Period[] {
     const first = inMonth[0], last = inMonth[inMonth.length - 1] > today ? today : inMonth[inMonth.length - 1];
     out.push({ key: ym, label: rangeLabel(first, last), from: first, to: last });
   }
-  out.push({ key: "all", label: `Whole period \u00b7 ${rangeLabel(sorted[0], today)}`, from: sorted[0], to: today });
+  // The default view, and it does not move: always the last 90 days, whatever else has been loaded.
+  // Loading earlier months must never change what is on screen under the admin's feet.
+  const ninety = format(addDays(parseISO(today), -89), "yyyy-MM-dd");
+  const from90 = ninety < sorted[0] ? sorted[0] : ninety;
+  out.push({ key: "last90", label: `Last 90 days \u00b7 ${rangeLabel(from90, today)}`, from: from90, to: today });
+  // Everything loaded is a choice, and named for what it is: "All time" only once the whole archive is in.
+  if (differenceInCalendarDays(parseISO(from90), parseISO(sorted[0])) > 3) {
+    out.push({ key: "all", label: `${complete ? "All time" : "Everything loaded"} \u00b7 ${rangeLabel(sorted[0], today)}`, from: sorted[0], to: today });
+  }
   return out;
 }
 

@@ -11,18 +11,24 @@ import { AlertCircle, Inbox, RefreshCw } from "lucide-react";
 import { C, Button, CountUp, LinkButton, Select, focusRing } from "@/components/ui";
 import { useAdmin } from "./context";
 import { PeriodPicker } from "./PeriodPicker";
+import { HistoryNote } from "./HistoryNote";
 import {
-  ALL, aggregate, departmentsOf, inScope, periodsFor, resolvePeriod, rowFor, siteOf, type Aggregate, type Period, type PersonRow,
+  ALL, aggregate, departmentsOf, earliestOf, inScope, periodsFor, resolvePeriod, rowFor, siteOf, type Aggregate, type Period, type PersonRow,
 } from "@/lib/domain/analytics";
 
 export function PageHeading({ title, sub, aside }: { title: string; sub?: React.ReactNode; aside?: React.ReactNode }) {
+  const { route } = useAdmin();
   return (
-    <div className="mb-7 flex items-start justify-between gap-6">
-      <div className="min-w-0">
+    <div className="mb-7 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+      <div className="min-w-0 flex-1 basis-[320px]">
         <h1 className="text-[32px] font-semibold leading-tight tracking-tight">{title}</h1>
         {sub && <p className="text-[14px] mt-3 max-w-[640px]" style={{ color: C.text2 }}>{sub}</p>}
       </div>
-      {aside}
+      {/* On the title's own row, at the right: how far back the data reaches, on every page that has figures. */}
+      <div className="ml-auto flex flex-col items-end gap-3">
+        {route.page !== "administration" && <HistoryNote />}
+        {aside}
+      </div>
     </div>
   );
 }
@@ -35,11 +41,12 @@ export function PageHeading({ title, sub, aside }: { title: string; sub?: React.
  * longer list. Choosing a period narrows them like any other screen.
  */
 export function useScope(day?: string, opts?: { allByDefault?: boolean }) {
-  const { employees, dates, today, people, filters, route } = useAdmin();
-  const periods = useMemo(() => periodsFor(dates, today), [dates, today]);
-  const earliest = periods[periods.length - 1]?.from;
+  const { employees, dates, today, people, filters, route, history } = useAdmin();
+  const periods = useMemo(() => periodsFor(dates, today, history.full), [dates, today, history.full]);
+  const earliest = earliestOf(dates);
   const chosen = resolvePeriod(periods, route.period, today, earliest);
-  const period: Period = chosen ?? (opts?.allByDefault ? periods[periods.length - 1] : periods[0]);
+  // "All by default" means the quarter, not everything: that never changes by itself when earlier months load.
+  const period: Period = chosen ?? (opts?.allByDefault ? (periods.find((p) => p.key === "last90") ?? periods[periods.length - 1]) : periods[0]);
   const chosenDay = day ?? today;
 
   const everyone = useMemo(
@@ -58,7 +65,7 @@ export function useScope(day?: string, opts?: { allByDefault?: boolean }) {
     () => Array.from(new Set(employees.map((e) => siteOf(people.get(e.email))))).sort(),
     [employees, people],
   );
-  return { periods, period, everyone, rows, agg, depts, sites, today, day: chosenDay };
+  return { periods, period, everyone, rows, agg, depts, sites, today, day: chosenDay, earliest };
 }
 
 export type Scope = ReturnType<typeof useScope>;
@@ -74,9 +81,9 @@ export function FilterBar({ scope, showPeriod = true, leading, compact = false }
       {showPeriod && (
         // Only a quarter is loaded to start with, because the first screen should be quick.
         // Asking for more is one click, and then the calendar and every earlier month open up.
-        <PeriodPicker className={compact ? "min-w-0" : "w-[290px]"} period={scope.period} periods={scope.periods} min={scope.periods[scope.periods.length - 1]?.from ?? scope.today} today={scope.today}
+        <PeriodPicker className={compact ? "min-w-0" : "w-[290px]"} period={scope.period} periods={scope.periods} min={scope.earliest ?? scope.today} today={scope.today}
           onChange={(key) => setFilter({ period: key })}
-          canLoadEarlier={!history.full} loadingEarlier={history.loading} onLoadEarlier={() => void history.load()} />
+          canLoadEarlier={!history.full} loadingEarlier={history.loading} onLoadEarlier={() => void history.load()} onLoadAll={() => void history.load(true)} />
       )}
       <Select label="Department" hideLabel className={compact ? "min-w-0" : "w-[220px]"} value={route.dept} onChange={(v) => setFilter({ dept: v })}
         options={[{ value: ALL, label: "All departments" }, ...scope.depts.map((d) => ({ value: d, label: d }))]} />

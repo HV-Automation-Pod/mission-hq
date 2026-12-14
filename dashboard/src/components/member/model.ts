@@ -108,4 +108,6 @@ export type PageProps = {
   month: Date; setMonth: (fn: (m: Date) => Date) => void; earliest: Date;
   canAnswer: (day: string) => boolean; onAnswer: (day: string) => void; onWeek: (weekStart: string) => void;
   setPage: (p: Page) => void; holidays: Holiday[]; isWeekend: boolean; onReview: () => void;
+  /** Earlier months can be fetched: going back past the first loaded month does that instead of stopping. */
+  history?: { full: boolean; loading: boolean; load: () => void };
 };

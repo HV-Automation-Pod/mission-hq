@@ -7,13 +7,17 @@ export type ReportPerson = {
   days: number;
   /** Already worded: "3, 4 and 5 December", or "Sep: 12 · Oct: 21". */
   detail: string;
+  /** Full attendance: how the days split, already worded ("Office 12 · Home 3 · Not answered 2"). Replaces the day count when present. */
+  summary?: string;
+  /** One person's report: a line per day, already worded ("Mon 8 Dec · Office"). */
+  journey?: string[];
 };
 
 export type SlackReport = {
   /** "Everyone", or the HRBP's name. */
   title: string;
-  kind: "all" | "hrbp";
+  kind: "all" | "hrbp" | "person";
   people: ReportPerson[];
 };
 
-export type SlackReportRequest = { period: string; scope: string; reports: SlackReport[] };
+export type SlackReportRequest = { period: string; scope: string; /** Show the dates after each person's count. */ dates?: boolean; reports: SlackReport[] };

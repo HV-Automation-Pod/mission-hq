@@ -5,8 +5,10 @@ import { RefreshCw, TriangleAlert } from "lucide-react";
 import { prefetchAdminData } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
 import { clearCache } from "@/lib/api/cache";
-import { DEFAULT_DAYS, FULL_HISTORY_DAYS, cachedData, fetchAllData } from "@/lib/api/attendance";
+import { DEFAULT_DAYS, FULL_HISTORY_DAYS, HISTORY_STEP_DAYS, cachedData, fetchAllData } from "@/lib/api/attendance";
 import { ApiResponse, Employee } from "@/lib/domain/types";
+import { historyComplete } from "@/lib/domain/analytics";
+import { istToday } from "@/lib/format";
 import AdminApp from "@/components/admin/AdminApp";
 import AdminLoading from "@/components/admin/AdminLoading";
 import MemberLoading from "@/components/member/MemberLoading";
@@ -44,7 +46,8 @@ export default function Dashboard() {
   // How far back the data reaches. Starts at a quarter; an admin can ask for the
   // whole archive, and every refresh after that keeps asking for it.
   const days = useRef(DEFAULT_DAYS);
-  const [fullHistory, setFullHistory] = useState(false);
+  const [windowDays, setWindowDays] = useState(DEFAULT_DAYS);
+  const [loadingHistory, setLoadingHistory] = useState(false);
 
   // The role is not known until the data arrives, but the loading screen has to
   // be on screen before that. Remember it from the last visit: admins get their
@@ -130,11 +133,16 @@ export default function Dashboard() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [viewer, loadData]);
 
-  /** Earlier months, on request: widen the window once, then keep it. */
-  const loadHistory = async () => {
-    days.current = FULL_HISTORY_DAYS;
+  /** Earlier months, on request: three more at a time, and every refresh after keeps the wider window. */
+  const loadHistory = async (all = false) => {
+    days.current = all ? FULL_HISTORY_DAYS : Math.min(days.current + HISTORY_STEP_DAYS, FULL_HISTORY_DAYS);
     await loadData(true);
-    setFullHistory(true);
+    setWindowDays(days.current);
+  };
+  /** For the member view, which has no toast of its own to say it failed: a quiet attempt that settles the spinner either way. */
+  const loadHistoryQuietly = async () => {
+    setLoadingHistory(true);
+    try { await loadHistory(); } catch { /* the calendar simply stays where it was */ } finally { setLoadingHistory(false); }
   };
 
   // ─── Loading ──────────────────────────────────────────
@@ -152,7 +160,8 @@ export default function Dashboard() {
     return (
       <MemberView employee={employees.find((e) => e.email === viewer.email) ?? null} dates={dates} viewer={viewer}
         options={statusOptions} holidays={holidays} onChanged={() => loadData(true)}
-        onBackToAdmin={isAdmin ? () => setMyView(false) : undefined} />
+        onBackToAdmin={isAdmin ? () => setMyView(false) : undefined}
+        history={{ full: historyComplete(dates, istToday(), windowDays, FULL_HISTORY_DAYS), loading: loadingHistory, load: () => void loadHistoryQuietly() }} />
     );
   }
 
@@ -160,7 +169,7 @@ export default function Dashboard() {
   return (
     <AdminApp employees={employees} dates={dates} viewer={{ email: viewer.email, canEdit: viewer.canEdit === true, canManageAccess: viewer.canManageAccess === true }}
       statusOptions={statusOptions} lastUpdated={lastUpdated} refreshing={refreshing} onRefresh={() => loadData(true)}
-      fullHistory={fullHistory} onLoadHistory={loadHistory} onMyView={() => setMyView(true)} />
+      windowDays={windowDays} onLoadHistory={loadHistory} onMyView={() => setMyView(true)} />
   );
 }
 

@@ -58,7 +58,7 @@ export default function PeoplePage() {
   const total = showingExited ? exited.length : list.length;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const from = page * PAGE_SIZE;
-  const periodName = scope.period.key === "all" ? "Whole period summary" : /^\d{4}-\d\d$/.test(scope.period.key) ? `${format(parseISO(scope.period.from), "MMMM yyyy")} summary` : `${scope.period.label} summary`;
+  const periodName = scope.period.key === "all" || scope.period.key === "last90" ? `${scope.period.label.split(" \u00b7 ")[0]} summary` : /^\d{4}-\d\d$/.test(scope.period.key) ? `${format(parseISO(scope.period.from), "MMMM yyyy")} summary` : `${scope.period.label} summary`;
 
   return (
     <>

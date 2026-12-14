@@ -23,7 +23,7 @@ import { customPeriodKey, rangeLabel, type Period } from "@/lib/domain/analytics
 const WEEK = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const iso = (d: Date) => format(d, "yyyy-MM-dd");
 
-export function PeriodPicker({ period, periods, min, today, onChange, canLoadEarlier, loadingEarlier, onLoadEarlier, className = "" }: {
+export function PeriodPicker({ period, periods, min, today, onChange, canLoadEarlier, loadingEarlier, onLoadEarlier, onLoadAll, className = "" }: {
   period: Period;
   /** The ready-made ones, newest month first, "all" last. */
   periods: Period[];
@@ -34,6 +34,8 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
   canLoadEarlier: boolean;
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
+  /** Everything in one go, for when three months at a time would be a chore. */
+  onLoadAll: () => void;
   className?: string;
 }) {
   const fid = useId();
@@ -60,11 +62,11 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
       return { key: customPeriodKey(f, today), label, from: f, to: today };
     };
     const out: { key: string; label: string; from: string; to: string }[] = [last(7, "Last 7 days"), last(30, "Last 30 days")];
-    for (const p of periods) out.push({ key: p.key, label: p.key === "all" ? "Whole period" : format(parseISO(p.from), "MMMM yyyy"), from: p.from, to: p.to });
+    for (const p of periods) out.push({ key: p.key, label: p.key === "all" || p.key === "last90" ? p.label.split(" \u00b7 ")[0] : format(parseISO(p.from), "MMMM yyyy"), from: p.from, to: p.to });
     return out;
   }, [periods, today, lo]);
 
-  const close = useCallback(() => { setOpen(false); setStart(null); setDraft(null); setHover(null); pressed.current = null; }, []);
+  const close = useCallback(() => { setAnchor(null); setOpen(false); setStart(null); setDraft(null); setHover(null); pressed.current = null; }, []);
   const openPicker = () => {
     const to = parseISO(period.to);
     setMonth(startOfMonth(to)); setFocus(to); setStart(null); setDraft(null); setHover(null); setOpen(true);
@@ -78,7 +80,20 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
     setStart(null); setHover(null);
   };
   // A ready-made range: shown on the calendar, applied with the button.
-  const choosePreset = (p: { key: string; from: string; to: string }) => {
+  // With Shift held, the range runs from the last one chosen in the list to this one, so two months take
+  // everything between them. Shift-clicking again re-measures from the same first choice.
+  const [anchor, setAnchor] = useState<{ from: string; to: string } | null>(null);
+  const choosePreset = (p: { key: string; from: string; to: string }, shift = false) => {
+    const base = shift ? (anchor ?? draft ?? { from: period.from, to: period.to }) : null;
+    if (base) {
+      const a = base.from < p.from ? base.from : p.from;
+      const b = base.to > p.to ? base.to : p.to;
+      setDraft({ key: customPeriodKey(a, b), from: a, to: b });
+      setStart(null); setHover(null);
+      const to = parseISO(b); setMonth(startOfMonth(to)); setFocus(to);
+      return;
+    }
+    setAnchor({ from: p.from, to: p.to });
     setDraft(p); setStart(null); setHover(null);
     const to = parseISO(p.to); setMonth(startOfMonth(to)); setFocus(to);
   };
@@ -141,7 +156,19 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
     else if (k === "End") { e.preventDefault(); move(addDays(startOfWeek(focus, { weekStartsOn: 1 }), 6)); }
   };
 
-  const canPrev = endOfMonth(addMonths(month, -1)) >= parseISO(lo);
+  // Going back past the first loaded day loads three more months instead of stopping there.
+  const atEdge = endOfMonth(addMonths(month, -1)) < parseISO(lo);
+  const canPrev = !atEdge || (canLoadEarlier && !loadingEarlier);
+  const wantBack = useRef(false);
+  // Which of the two load buttons was pressed, so only that one says it is loading.
+  const [loadingWhich, setLoadingWhich] = useState<"more" | "all" | null>(null);
+  const back = () => { if (!atEdge) { setMonth(addMonths(month, -1)); return; } wantBack.current = true; onLoadEarlier(); };
+  // Once they have arrived, carry on to the month that was asked for.
+  useEffect(() => {
+    if (loadingEarlier || !wantBack.current) return;
+    wantBack.current = false;
+    setMonth((m) => (endOfMonth(addMonths(m, -1)) >= parseISO(lo) ? addMonths(m, -1) : m));
+  }, [loadingEarlier, lo]);
   const canNext = addMonths(month, 1) <= todayDate;
   const width = typeof window === "undefined" ? 600 : Math.min(600, window.innerWidth - 16);
 
@@ -151,7 +178,7 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
       : `Starting ${format(parseISO(start), "d MMM yyyy")}. Choose the end day.`
     : draft
       ? `Selected: ${rangeLabel(draft.from, draft.to)}. Press Apply to filter.`
-      : "Drag across days, or click a start day and then an end day. Click the same day twice for a single day.";
+      : "Drag across days, or click a start day and then an end day. In the list, Shift-click a second month to take everything between.";
 
   return (
     <div className={className}>
@@ -164,13 +191,14 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
       </button>
 
       <Popover open={open} anchor={trigger} onClose={close} label="Choose a period" minWidth={width}>
-        <div className="flex flex-col sm:flex-row min-h-0 overflow-y-auto" onKeyDown={onKey}>
-          <ul className="sm:w-[190px] flex-shrink-0 py-2 sm:max-h-[420px] sm:overflow-y-auto sm:border-r border-b sm:border-b-0" style={{ borderColor: C.border }} aria-label="Ready-made periods">
+        <div className="flex flex-col sm:flex-row min-h-0 overflow-y-auto overscroll-contain" onKeyDown={onKey}>
+          <div className="sm:w-[190px] flex-shrink-0 flex flex-col sm:border-r border-b sm:border-b-0" style={{ borderColor: C.border }}>
+          <ul className="py-2 select-none sm:max-h-[360px] sm:overflow-y-auto sm:overscroll-contain" aria-label="Ready-made periods">
             {quick.map((q) => {
               const on = q.key === (draft?.key ?? period.key);
               return (
                 <li key={q.key}>
-                  <button type="button" onClick={() => choosePreset(q)} aria-current={on || undefined}
+                  <button type="button" onClick={(e) => choosePreset(q, e.shiftKey)} aria-current={on || undefined}
                     className={`mx-1.5 px-3 h-9 flex items-center gap-2 rounded-lg text-[13px] text-left hover:bg-[#EEF3F1] ${focusRing}`}
                     style={{ width: "calc(100% - 12px)", background: on ? C.selected : undefined, fontWeight: on ? 600 : 400 }}>
                     <span className="w-4 flex-shrink-0" aria-hidden>{on && <Check size={14} style={{ color: C.primary }} />}</span>
@@ -179,21 +207,24 @@ export function PeriodPicker({ period, periods, min, today, onChange, canLoadEar
                 </li>
               );
             })}
-            {canLoadEarlier && (
-              <li>
-                <button type="button" onClick={onLoadEarlier} disabled={loadingEarlier}
+          </ul>
+          {/* Outside the scrolling list, so they are never out of sight at the bottom of it. */}
+          {canLoadEarlier && (
+            <div className="py-2 border-t" style={{ borderColor: C.border }}>
+              {([["more", "Load 3 earlier months", onLoadEarlier], ["all", "Load all time", onLoadAll]] as const).map(([id, label, run]) => (
+                <button key={id} type="button" onClick={() => { setLoadingWhich(id); run(); }} disabled={loadingEarlier}
                   className={`mx-1.5 px-3 h-9 flex items-center gap-2 rounded-lg text-[13px] text-left hover:bg-[#EEF3F1] disabled:opacity-60 ${focusRing}`}
                   style={{ width: "calc(100% - 12px)", color: C.primary }}>
-                  <span className="w-4 flex-shrink-0" aria-hidden />
-                  <span className="truncate">{loadingEarlier ? "Loading…" : "Earlier months…"}</span>
+                  <span className="truncate">{loadingEarlier && loadingWhich === id ? "Loading…" : label}</span>
                 </button>
-              </li>
-            )}
-          </ul>
+              ))}
+            </div>
+          )}
+          </div>
 
           <div className="p-4 flex-1 min-w-0">
             <div className="flex items-center justify-between mb-2">
-              <button type="button" onClick={() => setMonth(addMonths(month, -1))} disabled={!canPrev} aria-label="Previous month"
+              <button type="button" onClick={back} disabled={!canPrev} aria-label="Previous month"
                 className={`w-9 h-9 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.text2 }}><ChevronLeft size={18} /></button>
               <div className="text-[15px] font-semibold" aria-live="polite">{format(month, "MMMM yyyy")}</div>
               <button type="button" onClick={() => setMonth(addMonths(month, 1))} disabled={!canNext} aria-label="Next month"

@@ -66,7 +66,7 @@ export function RosterDialog({ groupKey, onClose }: { groupKey: string; onClose:
         </ul>
       )}
 
-      <ul className="mt-5 max-h-[300px] overflow-y-auto" aria-label="Members">
+      <ul className="mt-5 max-h-[300px] overflow-y-auto overscroll-contain" aria-label="Members">
         {visible.map((email) => {
           const p = dir.get(email);
           return (
@@ -110,7 +110,7 @@ export function MembersDialog({ groupKey, onClose }: { groupKey: string; onClose
         {group.match_kind === "roster" ? "Custom roster" : "Membership comes from Zoho and changes with it"} {"·"} {emails.length} {emails.length === 1 ? "member" : "members"}
       </p>
       <TextInput label="Search" value={q} onChange={setQ} placeholder="Name or email" />
-      <ul className="mt-4 max-h-[360px] overflow-y-auto" aria-label="Members">
+      <ul className="mt-4 max-h-[360px] overflow-y-auto overscroll-contain" aria-label="Members">
         {shown.map((email) => (
           <li key={email} className="flex items-center gap-4 py-3" style={{ borderBottom: `1px solid ${C.border}` }}>
             <Avatar name={dir.get(email)?.name ?? email} size={34} />

@@ -5,23 +5,26 @@ import { buildMessages, esc, type Report, type ReportPerson } from "./render.ts"
 const ctx = { period: "8–14 Dec 2026", scope: "All departments and locations" };
 const person = (over: Partial<ReportPerson> = {}): ReportPerson => ({ name: "Asha Rao", department: "Engineering", hrbps: ["Chinmaya B"], days: 2, detail: "10 and 11 December", ...over });
 const texts = (r: Report) => buildMessages(r, ctx).flatMap((m) => (m.blocks as any[]).flatMap((b) => [b.text?.text, ...(b.fields ?? []).map((f: any) => f.text), ...(b.elements ?? []).map((e: any) => e.text)]).filter(Boolean)).join("\n");
-const bullets = (s: string) => s.split("\n").filter((l) => l.startsWith("• ") && /\bdays?\b \(/.test(l));
+const bullets = (s: string) => s.split("\n").filter((l) => l.startsWith("• ") && /\bdays?\b/.test(l));
 
-Deno.test("nobody to follow up: one message that says so, no summary grid", () => {
+Deno.test("nobody to follow up: one message that says so", () => {
   const ms = buildMessages({ title: "Chinmaya B", kind: "hrbp", people: [] }, ctx);
   assertEquals(ms.length, 1);
   assert(texts({ title: "x", kind: "hrbp", people: [] }).includes("Nothing to follow up"));
-  assert(!(ms[0].blocks as any[]).some((b) => b.fields));
 });
 
-Deno.test("a person in two departments is listed under both but counted once", () => {
-  const r: Report = { title: "Chinmaya B", kind: "hrbp", people: [person({ department: "People & Culture, FLG", days: 3 }), person({ name: "Bo Li", department: "Legal", days: 1 })] };
-  const t = texts(r);
-  assert(t.includes("*People &amp; Culture*"), "listed under People & Culture (escaped for Slack)");
-  assert(t.includes("*FLG*"), "and under FLG");
-  assert(!t.includes("Culture, FLG"), "the raw comma-joined string is never a group");
-  assert(t.includes("*People to follow up*\n2"), "two people, not three");
-  assert(t.includes("*Departments*\n3"), "three distinct departments");
+Deno.test("short by default: name, departments and day count, no dates", () => {
+  const t = texts({ title: "Chinmaya B", kind: "hrbp", people: [person({ department: "People & Culture, FLG", days: 3 }), person({ name: "Bo Li", department: "Legal", days: 1 })] });
+  assert(t.includes("• *Asha Rao* · People &amp; Culture, FLG · 3 days"));
+  assert(t.includes("• *Bo Li* · Legal · 1 day"));
+  assert(!t.includes("10 and 11 December"), "no dates unless asked");
+  assert(t.includes("*2 people · 4 days*"), "one totals line, a person counted once");
+});
+
+Deno.test("dates are added when asked for", () => {
+  const r: Report = { title: "x", kind: "hrbp", people: [person()] };
+  const on = buildMessages(r, { ...ctx, dates: true }).flatMap((m) => (m.blocks as any[]).map((b) => b.text?.text ?? "")).join("\n");
+  assert(on.includes("2 days (10 and 11 December)"));
 });
 
 Deno.test("an everyone report: two HRBPs are two groups, never an 'A / B' group", () => {
@@ -29,8 +32,7 @@ Deno.test("an everyone report: two HRBPs are two groups, never an 'A / B' group"
   const t = texts(r);
   assert(!t.includes("Aakanksha C / Chinmaya B"));
   assert(t.includes("HRBP: Aakanksha C") && t.includes("HRBP: Chinmaya B") && t.includes("HRBP: No HRBP on file"));
-  assert(t.includes("*HRBPs*\n3"), "three distinct, not four");
-  assert(t.includes("*People to follow up*\n2"));
+  assert(t.includes("more than one HRBP"), "says so once when somebody is under two");
 });
 
 Deno.test("names cannot mention, link or reformat", () => {
@@ -41,23 +43,35 @@ Deno.test("names cannot mention, link or reformat", () => {
 
 Deno.test("a large report keeps every person, within Slack's limits", () => {
   const depts = ["Engineering", "Solutions", "KAM", "Product", "Finance", "Legal", "Sales", "Strategy"];
-  const people = Array.from({ length: 400 }, (_, i) => person({ name: `Person ${i}`, department: depts[i % depts.length], days: 1 + (i % 9) }));
-  const ms = buildMessages({ title: "Chinmaya B", kind: "hrbp", people }, ctx);
-  for (const m of ms) {
-    assert(m.blocks.length <= 50, "at most 50 blocks");
-    for (const b of m.blocks as any[]) assert((b.text?.text ?? "").length <= 3000, "a section is at most 3000 characters");
+  const people = Array.from({ length: 1500 }, (_, i) => person({ name: `Person ${i}`, department: depts[i % depts.length], days: 1 + (i % 9) }));
+  for (const dates of [false, true]) {
+    const ms = buildMessages({ title: "Chinmaya B", kind: "hrbp", people }, { ...ctx, dates });
+    for (const m of ms) {
+      assert(m.blocks.length <= 50, "at most 50 blocks");
+      for (const b of m.blocks as any[]) assert((b.text?.text ?? "").length <= 3000, "a section is at most 3000 characters");
+    }
+    const all = ms.flatMap((m) => (m.blocks as any[]).map((b) => b.text?.text ?? "")).join("\n");
+    assertEquals(bullets(all).length, 1500);
   }
-  assertEquals(bullets(texts({ title: "x", kind: "hrbp", people })).length, 400);
 });
 
 Deno.test("an older payload with no hrbps still renders", () => {
   const legacy = { name: "Asha Rao", department: "Engineering", days: 2, detail: "10 and 11 December", hrbp: "Chinmaya B" } as unknown as ReportPerson;
-  const t = texts({ title: "Everyone", kind: "all", people: [legacy] });
-  assert(t.includes("HRBP: No HRBP on file"));
+  assert(texts({ title: "Everyone", kind: "all", people: [legacy] }).includes("HRBP: No HRBP on file"));
 });
 
-Deno.test("says so once when a person sits under two departments", () => {
-  const two: Report = { title: "x", kind: "hrbp", people: [person({ department: "Legal, Finance" })] };
-  assert(texts(two).includes("more than one department"));
-  assert(!texts({ title: "x", kind: "hrbp", people: [person()] }).includes("more than one department"));
+Deno.test("full attendance: each line carries the split of days, not just a count", () => {
+  const t = texts({ title: "x", kind: "hrbp", people: [person({ summary: "Office 12 · Home 3 · Not answered 2" })] });
+  assert(t.includes("• *Asha Rao* · Engineering · Office 12 · Home 3 · Not answered 2"));
+});
+
+Deno.test("one person: who they are, how their days add up, then a line per day", () => {
+  const r: Report = { title: "Asha Rao", kind: "person", people: [person({ summary: "Office 1 · Not answered 1", journey: ["Mon 8 Dec · Office", "Tue 9 Dec · Not answered"] })] };
+  const ms = buildMessages(r, ctx);
+  assertEquals(ms.length, 1);
+  const t = texts(r);
+  assert(t.includes("Attendance report") && t.includes("HRBP: Chinmaya B") && t.includes("Office 1 · Not answered 1"));
+  assert(t.includes("• Mon 8 Dec · Office") && t.includes("• Tue 9 Dec · Not answered"));
+  assert(!t.includes("People to follow up"));
+  assert(texts({ title: "Asha Rao", kind: "person", people: [person({ journey: [] })] }).includes("No days to show"));
 });

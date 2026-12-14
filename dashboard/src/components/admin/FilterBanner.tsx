@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ListFilter, X } from "lucide-react";
 import { C, LinkButton, Tooltip, focusRing } from "@/components/ui";
-import { ALL, inScope, periodsFor, resolvePeriod } from "@/lib/domain/analytics";
+import { ALL, earliestOf, inScope, periodsFor, resolvePeriod } from "@/lib/domain/analytics";
 import { useAdmin } from "./context";
 
 /**
@@ -18,14 +18,14 @@ import { useAdmin } from "./context";
  * click to remove each part or all of it.
  */
 export function FilterBanner() {
-  const { route, setFilter, employees, people, dates, today } = useAdmin();
+  const { route, setFilter, employees, people, dates, today, history } = useAdmin();
   // The height animation needs the wrapper to clip; once it is at rest, clipping
   // would cut off the chips' tooltips hanging below the bar.
   const [animating, setAnimating] = useState(false);
 
   const periodLabel = useMemo(
-    () => (route.period ? (() => { const ps = periodsFor(dates, today); return resolvePeriod(ps, route.period, today, ps[ps.length - 1]?.from)?.label ?? null; })() : null),
-    [route.period, dates, today],
+    () => (route.period ? (() => { const ps = periodsFor(dates, today, history.full); return resolvePeriod(ps, route.period, today, earliestOf(dates))?.label ?? null; })() : null),
+    [route.period, dates, today, history.full],
   );
   const chips: { key: string; label: string; clear: () => void }[] = [];
   if (route.dept !== ALL) chips.push({ key: "dept", label: `Department: ${route.dept}`, clear: () => setFilter({ dept: ALL }) });

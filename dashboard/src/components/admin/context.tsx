@@ -175,8 +175,15 @@ export type AdminCtx = {
   reloadAdmin: () => Promise<void>;
   /** Refetch the attendance payload. */
   refresh: () => Promise<void>;
-  /** How far back the data reaches. The first load is a quarter; an admin can ask for everything. */
-  history: { full: boolean; loading: boolean; load: () => Promise<void> };
+  /** How far back the data reaches. It starts at 90 days and grows by three months each time the admin goes further back. */
+  history: {
+    /** Nothing earlier exists, so there is nothing more to load. */
+    full: boolean; loading: boolean;
+    /** Three more months, or everything when asked. */
+    load: (all?: boolean) => Promise<void>;
+    /** How many days back were asked for. */
+    days: number;
+  };
   refreshing: boolean;
   lastUpdated: Date | null;
   people: Map<string, Person>;

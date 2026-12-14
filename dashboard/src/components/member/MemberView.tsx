@@ -31,7 +31,7 @@ import { clearCache } from "@/lib/api/cache";
  * the server; scoring is `lib/domain/policy.ts`. The shell only decides what is
  * worth OFFERING and how to show it.
  */
-export default function MemberView({ employee: loaded, dates, viewer, options, holidays, onChanged, onBackToAdmin }: {
+export default function MemberView({ employee: loaded, dates, viewer, options, holidays, onChanged, onBackToAdmin, history }: {
   employee: Employee | null;
   dates: string[];
   viewer: { email: string; role: string };
@@ -39,6 +39,8 @@ export default function MemberView({ employee: loaded, dates, viewer, options, h
   holidays: Holiday[];
   /** Set for an admin looking at their own attendance: the way back. */
   onBackToAdmin?: () => void;
+  /** Loading earlier months, for the calendar. */
+  history?: { full: boolean; loading: boolean; load: () => void };
   /** Re-fetch the payload after an answer is saved. */
   onChanged: () => Promise<void> | void;
 }) {
@@ -167,7 +169,7 @@ export default function MemberView({ employee: loaded, dates, viewer, options, h
   };
 
   const shared: PageProps | null = employee && view ? { employee, view, today, now, oldest, month, setMonth, earliest, canAnswer,
-    onAnswer: setAnswering, onWeek: setWeekOpen, setPage, holidays, isWeekend, onReview: startReview } : null;
+    onAnswer: setAnswering, onWeek: setWeekOpen, setPage, holidays, isWeekend, onReview: startReview, history } : null;
 
   return (
     <div className="min-h-dvh" style={PETROL_VARS}>
@@ -313,15 +315,18 @@ export default function MemberView({ employee: loaded, dates, viewer, options, h
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {toast && (
-          <motion.div key={toast.id} role="status" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.22 }}
-            className="fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-medium"
-            style={{ background: C.text, color: "#fff", boxShadow: "var(--shadow-lg)" }}>
-            <Check size={15} style={{ color: "#86EFAC" }} /> {toast.message}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Centred on the screen. A translate on the pill itself would be overridden by its animation. */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-24 lg:bottom-6 z-[60] flex justify-center px-4">
+        <AnimatePresence>
+          {toast && (
+            <motion.div key={toast.id} role="status" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.22 }}
+              className="pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-medium"
+              style={{ background: C.text, color: "#fff", boxShadow: "var(--shadow-lg)" }}>
+              <Check size={15} style={{ color: "#86EFAC" }} /> {toast.message}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </div>
   );
 }
