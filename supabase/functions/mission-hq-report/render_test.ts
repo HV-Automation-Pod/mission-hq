@@ -4,7 +4,7 @@ import { buildMessages, esc, type Report, type ReportPerson } from "./render.ts"
 
 const ctx = { period: "8–14 Dec 2026", scope: "All departments and locations" };
 const person = (over: Partial<ReportPerson> = {}): ReportPerson => ({ name: "Asha Rao", department: "Engineering", hrbps: ["Chinmaya B"], days: 2, detail: "10 and 11 December", ...over });
-const texts = (r: Report) => buildMessages(r, ctx).flatMap((m) => (m.blocks as any[]).flatMap((b) => [b.text?.text, ...(b.fields ?? []).map((f: any) => f.text)]).filter(Boolean)).join("\n");
+const texts = (r: Report) => buildMessages(r, ctx).flatMap((m) => (m.blocks as any[]).flatMap((b) => [b.text?.text, ...(b.fields ?? []).map((f: any) => f.text), ...(b.elements ?? []).map((e: any) => e.text)]).filter(Boolean)).join("\n");
 const bullets = (s: string) => s.split("\n").filter((l) => l.startsWith("• ") && /\bdays?\b \(/.test(l));
 
 Deno.test("nobody to follow up: one message that says so, no summary grid", () => {
@@ -48,4 +48,16 @@ Deno.test("a large report keeps every person, within Slack's limits", () => {
     for (const b of m.blocks as any[]) assert((b.text?.text ?? "").length <= 3000, "a section is at most 3000 characters");
   }
   assertEquals(bullets(texts({ title: "x", kind: "hrbp", people })).length, 400);
+});
+
+Deno.test("an older payload with no hrbps still renders", () => {
+  const legacy = { name: "Asha Rao", department: "Engineering", days: 2, detail: "10 and 11 December", hrbp: "Chinmaya B" } as unknown as ReportPerson;
+  const t = texts({ title: "Everyone", kind: "all", people: [legacy] });
+  assert(t.includes("HRBP: No HRBP on file"));
+});
+
+Deno.test("says so once when a person sits under two departments", () => {
+  const two: Report = { title: "x", kind: "hrbp", people: [person({ department: "Legal, Finance" })] };
+  assert(texts(two).includes("more than one department"));
+  assert(!texts({ title: "x", kind: "hrbp", people: [person()] }).includes("more than one department"));
 });

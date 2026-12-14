@@ -58,7 +58,8 @@ const departmentsOf = (p: ReportPerson) => {
   const list = p.department.split(",").map((d) => d.trim()).filter(Boolean);
   return list.length ? list : [NO_DEPARTMENT];
 };
-const hrbpsOf = (p: ReportPerson) => (p.hrbps.length ? p.hrbps : [NO_HRBP]);
+// `?? []`: a caller on an older payload (a single `hrbp`) must get a sensible message, not a 500.
+const hrbpsOf = (p: ReportPerson) => ((p.hrbps ?? []).length ? p.hrbps : [NO_HRBP]);
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
 const count = (people: number, days: number) => `${plural(people, "person", "people")} · ${plural(days, "day")}`;
@@ -189,6 +190,11 @@ export function buildMessages(report: Report, ctx: Context): Posted[] {
         });
         blocks.push({ type: "section", text: { type: "mrkdwn", text: report.kind === "hrbp" ? "*Overview by department*" : "*Overview by HRBP*" } });
         for (const text of overview) blocks.push({ type: "section", text: { type: "mrkdwn", text } });
+        // Rows can add up to more than the headline when somebody is under two of them; say so once.
+        const shared = report.kind === "hrbp" ? report.people.some((p) => departmentsOf(p).length > 1) : report.people.some((p) => hrbpsOf(p).length > 1);
+        if (shared) {
+          blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: `People in more than one ${report.kind === "hrbp" ? "department" : "HRBP's team"} are listed under each, so these rows can add up to more than the totals above.` }] });
+        }
       }
     }
 

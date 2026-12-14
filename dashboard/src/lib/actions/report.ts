@@ -77,6 +77,10 @@ export async function sendReportToSlack(input: SlackReportRequest): Promise<Acti
         `The report sender answered HTTP ${response.status} without running. It may not be deployed, or it refused the dashboard's token.`,
         SOURCE,
       );
+      // A refused token is a configuration fault, and the alert function takes the same token, so it cannot help.
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(`The report sender refused the dashboard's token (HTTP ${response.status}). Check that settings.edge_invoke_key is current.${alerted ? " The admins have been alerted." : ""}`);
+      }
       throw new Error(`The report sender is not responding (HTTP ${response.status}).${alerted ? " The admins have been alerted." : " Check that it is deployed."}`);
     }
     if (!response.ok && !result.results) throw new Error(String(result.reason || `Slack sender returned HTTP ${response.status}`));
