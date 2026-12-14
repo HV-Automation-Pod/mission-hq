@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ListFilter, X } from "lucide-react";
 import { C, LinkButton, Tooltip, focusRing } from "@/components/ui";
-import { ALL, inScope, periodsFor } from "@/lib/domain/analytics";
+import { ALL, inScope, periodsFor, resolvePeriod } from "@/lib/domain/analytics";
 import { useAdmin } from "./context";
 
 /**
@@ -19,14 +19,17 @@ import { useAdmin } from "./context";
  */
 export function FilterBanner() {
   const { route, setFilter, employees, people, dates, today } = useAdmin();
+  // The height animation needs the wrapper to clip; once it is at rest, clipping
+  // would cut off the chips' tooltips hanging below the bar.
+  const [animating, setAnimating] = useState(false);
 
   const periodLabel = useMemo(
-    () => (route.period ? periodsFor(dates, today).find((p) => p.key === route.period)?.label ?? null : null),
+    () => (route.period ? (() => { const ps = periodsFor(dates, today); return resolvePeriod(ps, route.period, today, ps[ps.length - 1]?.from)?.label ?? null; })() : null),
     [route.period, dates, today],
   );
   const chips: { key: string; label: string; clear: () => void }[] = [];
   if (route.dept !== ALL) chips.push({ key: "dept", label: `Department: ${route.dept}`, clear: () => setFilter({ dept: ALL }) });
-  if (route.site !== ALL) chips.push({ key: "site", label: `Site: ${route.site}`, clear: () => setFilter({ site: ALL }) });
+  if (route.site !== ALL) chips.push({ key: "site", label: `Location: ${route.site}`, clear: () => setFilter({ site: ALL }) });
   if (periodLabel) chips.push({ key: "period", label: `Period: ${periodLabel}`, clear: () => setFilter({ period: "" }) });
 
   const inView = useMemo(
@@ -40,7 +43,8 @@ export function FilterBanner() {
       {chips.length > 0 && (
         <motion.div key="filters" role="status" aria-live="polite"
           initial={{ opacity: 0, height: 0, marginBottom: 0 }} animate={{ opacity: 1, height: "auto", marginBottom: 24 }} exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-          transition={{ duration: 0.22 }} style={{ overflow: "hidden" }}>
+          transition={{ duration: 0.22 }} style={{ overflow: animating ? "hidden" : "visible" }}
+          onAnimationStart={() => setAnimating(true)} onAnimationComplete={() => setAnimating(false)}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-xl px-4 py-3" style={{ background: C.selected, border: "1px solid #BFDAD5" }}>
             <span className="inline-flex items-center gap-2 text-[13px] font-semibold" style={{ color: C.primary }}>
               <ListFilter size={15} /> Filtered view

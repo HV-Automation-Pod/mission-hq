@@ -93,7 +93,7 @@ export function Select({ value, onChange, options, label, hideLabel = false, cla
         <ChevronDown size={16} className="flex-shrink-0 transition-transform duration-200" style={{ color: C.muted, transform: open ? "rotate(180deg)" : undefined }} />
       </button>
 
-      <Popover open={open} anchor={trigger} onClose={close} label={label} minWidth={200}>
+      <Popover open={open} anchor={trigger} onClose={close} label={label} minWidth={200} maxHeight={320}>
         {showSearch && (
           <div className="p-2 flex-shrink-0" style={{ borderBottom: `1px solid ${C.border}` }}>
             <div className="relative">

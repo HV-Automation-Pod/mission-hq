@@ -10,8 +10,9 @@ import { useMemo } from "react";
 import { AlertCircle, Inbox, RefreshCw } from "lucide-react";
 import { C, Button, CountUp, LinkButton, Select, focusRing } from "@/components/ui";
 import { useAdmin } from "./context";
+import { PeriodPicker } from "./PeriodPicker";
 import {
-  ALL, aggregate, departmentsOf, inScope, periodsFor, rowFor, siteOf, type Aggregate, type Period, type PersonRow,
+  ALL, aggregate, departmentsOf, inScope, periodsFor, resolvePeriod, rowFor, siteOf, type Aggregate, type Period, type PersonRow,
 } from "@/lib/domain/analytics";
 
 export function PageHeading({ title, sub, aside }: { title: string; sub?: React.ReactNode; aside?: React.ReactNode }) {
@@ -27,15 +28,25 @@ export function PageHeading({ title, sub, aside }: { title: string; sub?: React.
 }
 
 /** The scope of the page: who it is about, over which period. */
-export function useScope(day?: string) {
+/**
+ * `allByDefault`: with no period chosen, show everything loaded instead of the
+ * newest month. For the screens that chase unanswered days, where an older gap
+ * that quietly disappears on the 1st of the month is a worse failure than a
+ * longer list. Choosing a period narrows them like any other screen.
+ */
+export function useScope(day?: string, opts?: { allByDefault?: boolean }) {
   const { employees, dates, today, people, filters, route } = useAdmin();
   const periods = useMemo(() => periodsFor(dates, today), [dates, today]);
-  const period: Period = periods.find((p) => p.key === route.period) ?? periods[0];
+  const earliest = periods[periods.length - 1]?.from;
+  const chosen = resolvePeriod(periods, route.period, today, earliest);
+  const period: Period = chosen ?? (opts?.allByDefault ? periods[periods.length - 1] : periods[0]);
   const chosenDay = day ?? today;
 
   const everyone = useMemo(
-    () => employees.map((e) => rowFor(e, people.get(e.email), dates, period, chosenDay, today)),
-    [employees, people, dates, period, chosenDay, today],
+    () => employees.map((e) => rowFor(e, people.get(e.email), dates, period, chosenDay, today, chosen)),
+    // `chosen` is a fresh object each render; its ends are what matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [employees, people, dates, period, chosenDay, today, chosen?.from, chosen?.to],
   );
   const rows = useMemo(
     () => everyone.filter((r) => inScope(r.employee, r.person, filters)),
@@ -52,32 +63,27 @@ export function useScope(day?: string) {
 
 export type Scope = ReturnType<typeof useScope>;
 
-/** Not a period: choosing it fetches the earlier months instead. */
-const EARLIER = "__earlier__";
-
 /** Period, department and site, with a way back to "everything". */
-export function FilterBar({ scope, showPeriod = true, leading }: { scope: Scope; showPeriod?: boolean; leading?: React.ReactNode }) {
+export function FilterBar({ scope, showPeriod = true, leading, compact = false }: { scope: Scope; showPeriod?: boolean; leading?: React.ReactNode; compact?: boolean }) {
   const { route, setFilter, history } = useAdmin();
   const dirty = route.dept !== ALL || route.site !== ALL || (showPeriod && route.period !== "") || !!route.day;
   return (
-    <div className="flex flex-wrap items-end gap-4 mb-6">
+    // `compact` is for a dialog: three equal-ish columns on one row instead of fixed widths that wrap unevenly.
+    <div className={compact ? "grid grid-cols-1 sm:grid-cols-[1.05fr_1.3fr_1fr] items-end gap-3 mb-5" : "flex flex-wrap items-end gap-4 mb-6"}>
       {leading}
       {showPeriod && (
-        <Select label="Period" hideLabel className="w-[270px]" value={scope.period.key}
-          onChange={(v) => { if (v === EARLIER) void history.load(); else setFilter({ period: v }); }}
-          // Only a quarter is loaded to start with, because the first screen should be quick.
-          // Asking for more is one click, and then every earlier month is a choice here.
-          options={[
-            ...scope.periods.map((p) => ({ value: p.key, label: p.label })),
-            ...(history.full ? [] : [{ value: EARLIER, label: history.loading ? "Loading earlier months\u2026" : "Earlier months\u2026", hint: history.loading ? "" : "back to 2025" }]),
-          ]} />
+        // Only a quarter is loaded to start with, because the first screen should be quick.
+        // Asking for more is one click, and then the calendar and every earlier month open up.
+        <PeriodPicker className={compact ? "min-w-0" : "w-[290px]"} period={scope.period} periods={scope.periods} min={scope.periods[scope.periods.length - 1]?.from ?? scope.today} today={scope.today}
+          onChange={(key) => setFilter({ period: key })}
+          canLoadEarlier={!history.full} loadingEarlier={history.loading} onLoadEarlier={() => void history.load()} />
       )}
-      <Select label="Department" hideLabel className="w-[220px]" value={route.dept} onChange={(v) => setFilter({ dept: v })}
+      <Select label="Department" hideLabel className={compact ? "min-w-0" : "w-[220px]"} value={route.dept} onChange={(v) => setFilter({ dept: v })}
         options={[{ value: ALL, label: "All departments" }, ...scope.depts.map((d) => ({ value: d, label: d }))]} />
-      <Select label="Site" hideLabel className="w-[190px]" value={route.site} onChange={(v) => setFilter({ site: v })}
-        options={[{ value: ALL, label: "All sites" }, ...scope.sites.map((s) => ({ value: s, label: s }))]} />
+      <Select label="Location" hideLabel className={compact ? "min-w-0" : "w-[190px]"} value={route.site} onChange={(v) => setFilter({ site: v })}
+        options={[{ value: ALL, label: "All locations" }, ...scope.sites.map((s) => ({ value: s, label: s }))]} />
       {dirty && (
-        <div className="h-11 flex items-center ml-auto">
+        <div className={compact ? "sm:col-span-3 flex justify-end -mt-1" : "h-11 flex items-center ml-auto"}>
           <LinkButton onClick={() => setFilter({ dept: ALL, site: ALL, period: "", day: null })}>Reset filters</LinkButton>
         </div>
       )}

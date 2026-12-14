@@ -15,7 +15,7 @@
  *
  * A day still Pending TODAY is left out of every rate: it is not a miss yet.
  */
-import { format, parseISO, startOfWeek } from "date-fns";
+import { isValid, format, parseISO, startOfWeek } from "date-fns";
 import { DAY_WEIGHTS, scorePeriod, type PeriodScore } from "@/lib/domain/policy";
 import { calculateWeeklyCompliance } from "@/lib/domain/scoring";
 import type { Employee } from "@/lib/domain/types";
@@ -55,9 +55,40 @@ export function periodsFor(dates: string[], today: string): Period[] {
   return out;
 }
 
+/**
+ * A range the admin picked on the calendar rather than a ready-made month.
+ * It travels in the address as `from_to`, so a copied link opens the same view.
+ */
+const CUSTOM_PERIOD = /^(\d{4}-\d\d-\d\d)_(\d{4}-\d\d-\d\d)$/;
+export const customPeriodKey = (from: string, to: string) => (from <= to ? `${from}_${to}` : `${to}_${from}`);
+export const isCustomPeriod = (key: string) => CUSTOM_PERIOD.test(key);
+
+const isRealDate = (s: string) => { const d = parseISO(s); return isValid(d) && format(d, "yyyy-MM-dd") === s; };
+
+/**
+ * The period a key names: a listed one, or a custom range. Null when it names
+ * neither. A link can carry anything, so a custom range is checked to be real
+ * dates (a month 13, or 31 February, would otherwise throw while rendering),
+ * ends are swapped, and it is clamped to what is loaded: nothing before the
+ * earliest loaded day, nothing after today.
+ */
+export function resolvePeriod(periods: Period[], key: string, today: string, earliest?: string): Period | null {
+  const listed = periods.find((p) => p.key === key);
+  if (listed) return listed;
+  const m = CUSTOM_PERIOD.exec(key);
+  if (!m || !isRealDate(m[1]) || !isRealDate(m[2])) return null;
+  let from = m[1] < m[2] ? m[1] : m[2];
+  let to = m[1] < m[2] ? m[2] : m[1];
+  if (to > today) to = today;
+  if (earliest && from < earliest) from = earliest;
+  if (from > to) return null;
+  return { key: customPeriodKey(from, to), label: rangeLabel(from, to), from, to };
+}
+
 /** "1–23 Oct 2026", or "27 Jul – 23 Oct 2026" across months. */
 export function rangeLabel(from: string, to: string): string {
   const a = parseISO(from), b = parseISO(to);
+  if (from === to) return format(a, "d MMM yyyy");
   if (format(a, "yyyy-MM") === format(b, "yyyy-MM")) return `${format(a, "d")}–${format(b, "d MMM yyyy")}`;
   return `${format(a, "d MMM")} – ${format(b, "d MMM yyyy")}`;
 }
@@ -93,8 +124,10 @@ export type PersonRow = {
   /** Status today (or on the chosen day): undefined = not asked. */
   dayStatus: string | undefined;
   score: PeriodScore;
-  /** Past days asked and never answered, oldest first, across the loaded window. */
+  /** Past days asked and never answered, oldest first. Across the loaded window, or only the chosen period when one was chosen. */
   missing: string[];
+  /** Has left the company. Never asked, so never owed an answer: leave them out of anything that chases answers. */
+  left: boolean;
   wfaUsed: number | null;
   wfaCap: number | null;
   wfaOver: boolean;
@@ -109,14 +142,16 @@ export function wfaOf(e: Employee, today: string): { used: number; cap: number }
   return { used, cap: al.cap };
 }
 
-export function rowFor(e: Employee, p: Person | undefined, dates: string[], period: Period, day: string, today: string): PersonRow {
+export function rowFor(e: Employee, p: Person | undefined, dates: string[], period: Period, day: string, today: string, cut: Period | null = null): PersonRow {
   const counted = countedDates(e, datesIn(dates, period), today);
   const wfa = wfaOf(e, today);
   return {
     employee: e, person: p, name: e.name || p?.full_name || e.email, site: siteOf(p),
     dayStatus: e.statuses[day],
     score: scorePeriod(e.statuses, counted, e.allowance),
-    missing: dates.filter((d) => d < today && e.statuses[d] === "Pending").sort(),
+    // Cut to the period only when the admin chose one; otherwise every unanswered day counts.
+    missing: dates.filter((d) => d < today && e.statuses[d] === "Pending" && (!cut || (d >= cut.from && d <= cut.to))).sort(),
+    left: !!p?.exited_at,
     wfaUsed: wfa?.used ?? null, wfaCap: wfa?.cap ?? null,
     wfaOver: wfa ? wfa.used - wfa.cap > 0.001 : false,
   };
@@ -162,7 +197,7 @@ export function aggregate(rows: PersonRow[]): Aggregate {
     a.wfaOverDays += s.wfa - s.wfaWithin;
     answered += s.prompted - s.pending;
     if (r.wfaOver) a.peopleOverWfa++;
-    if (r.missing.length) { a.peopleMissing++; a.missingDays += r.missing.length; }
+    if (r.missing.length && !r.left) { a.peopleMissing++; a.missingDays += r.missing.length; }
   }
   a.pct = a.counted > 0.001 ? Math.round((a.credited / a.counted) * 100) : null;
   a.coverage = a.requested > 0 ? Math.round((answered / a.requested) * 100) : null;
@@ -209,17 +244,25 @@ export function weeklySeries(rows: PersonRow[], dates: string[], today: string, 
 
 // ─── Wording ────────────────────────────────────────────────
 
-/** "7, 9, 11 and 15 September", or across months "29 and 30 September; 1 October". */
+/**
+ * "7, 9, 11 and 15 September", or across months "29 and 30 September; 1 October".
+ * Months are keyed by year as well, and carry it when the days span more than one
+ * year, so two Octobers a year apart are not merged into one.
+ */
 export function formatDays(days: string[]): string {
-  const byMonth = new Map<string, number[]>();
-  for (const d of [...days].sort()) {
+  const sorted = [...days].sort();
+  const multiYear = new Set(sorted.map((d) => d.slice(0, 4))).size > 1;
+  const byMonth = new Map<string, { label: string; nums: number[] }>();
+  for (const d of sorted) {
     const dt = parseISO(d);
-    const key = format(dt, "MMMM");
-    byMonth.set(key, [...(byMonth.get(key) ?? []), dt.getDate()]);
+    const key = d.slice(0, 7);
+    const cur = byMonth.get(key) ?? { label: format(dt, multiYear ? "MMMM yyyy" : "MMMM"), nums: [] };
+    cur.nums.push(dt.getDate());
+    byMonth.set(key, cur);
   }
-  return [...byMonth.entries()].map(([month, nums]) => {
+  return [...byMonth.values()].map(({ label, nums }) => {
     const list = nums.length > 1 ? `${nums.slice(0, -1).join(", ")} and ${nums[nums.length - 1]}` : String(nums[0]);
-    return `${list} ${month}`;
+    return `${list} ${label}`;
   }).join("; ");
 }
 

@@ -15,7 +15,7 @@ export default function TeamDetailPage() {
   const rows = useMemo(() => scope.rows.filter((r) => r.employee.departments.includes(name)), [scope.rows, name]);
   const a = useMemo(() => aggregate(rows), [rows]);
   const weeks = useMemo(() => weeklySeries(rows, dates, today, 4), [rows, dates, today]);
-  const review = useMemo(() => [...rows].filter((r) => r.missing.length > 0).sort((x, y) => y.missing.length - x.missing.length || x.name.localeCompare(y.name)).slice(0, 3), [rows]);
+  const review = useMemo(() => [...rows].filter((r) => r.missing.length > 0 && !r.left).sort((x, y) => y.missing.length - x.missing.length || x.name.localeCompare(y.name)).slice(0, 3), [rows]);
 
   if (rows.length === 0) {
     return <>

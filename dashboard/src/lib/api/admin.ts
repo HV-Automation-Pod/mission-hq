@@ -29,3 +29,31 @@ export async function fetchAdminData(): Promise<AdminData> {
 
 /** The last admin payload from this tab, to paint while the fresh one loads. */
 export const cachedAdminData = () => readCache<AdminData>("admin");
+
+export type ReportDirectory = {
+  hrbps: { id: string; name: string }[];
+  byEmail: Record<string, { hrbps: string[] }>;
+};
+
+/**
+ * HRBPs and reporting managers, for the report export.
+ *
+ * Fetched ahead of the dialog (`fetchReportDirectory()` is also the prefetch):
+ * asked for only when the dialog opened, the dialog appeared empty and then grew
+ * by five rows. It changes rarely, so a few minutes' reuse is safe; a failed
+ * attempt is forgotten so "Try again" really tries again.
+ */
+const DIRECTORY_TTL = 5 * 60_000;
+let directory: { at: number; promise: Promise<ReportDirectory>; value?: ReportDirectory } | null = null;
+
+export function fetchReportDirectory(): Promise<ReportDirectory> {
+  if (directory && Date.now() - directory.at < DIRECTORY_TTL) return directory.promise;
+  const entry: NonNullable<typeof directory> = { at: Date.now(), promise: apiGet<ReportDirectory>("/api/admin/report-directory") };
+  directory = entry;
+  entry.promise.then((v) => { entry.value = v; }, () => { if (directory === entry) directory = null; });
+  return entry.promise;
+}
+
+/** The directory if it has already arrived, so the dialog can open with it in hand. */
+export const peekReportDirectory = (): ReportDirectory | null =>
+  directory && Date.now() - directory.at < DIRECTORY_TTL ? directory.value ?? null : null;

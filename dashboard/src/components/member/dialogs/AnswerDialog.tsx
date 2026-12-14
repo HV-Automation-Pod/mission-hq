@@ -26,7 +26,7 @@ export function AnswerDialog({ day, isToday, current, options, onClose, onSubmit
     <>
       <div className="flex items-start justify-between gap-3 mb-1">
         <h2 className="text-[18px] font-semibold">{isToday ? "Where are you working today?" : `Where were you on ${dayLabel(day)}?`}</h2>
-        <Tooltip label="Close" shortcut="Esc" side="bottom"><button onClick={onClose} aria-label="Close" className={`p-1.5 -mr-1.5 rounded-lg hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.muted }}><X size={17} /></button></Tooltip>
+        <Tooltip label="Close" shortcut="Esc" side="bottom" align="end"><button onClick={onClose} aria-label="Close" className={`p-1.5 -mr-1.5 rounded-lg hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.muted }}><X size={17} /></button></Tooltip>
       </div>
       <p className="text-[13px] mb-4" style={{ color: C.muted }}>
         {isToday ? "You can change this again until midnight IST." : "You can answer a missed day once. After you save, it cannot be changed."}

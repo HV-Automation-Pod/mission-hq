@@ -37,7 +37,7 @@ export default function PeoplePage() {
 
   const counts = useMemo(() => ({
     all: searched.length,
-    missing: searched.filter((r) => r.missing.length > 0).length,
+    missing: searched.filter((r) => r.missing.length > 0 && !r.left).length,
     wfa: searched.filter((r) => r.wfaOver).length,
     exempt: searched.filter((r) => !!r.person?.wfo_exempt).length,
     exited: exited.length,
@@ -45,7 +45,7 @@ export default function PeoplePage() {
 
   const list = useMemo(() => {
     const by = (a: PersonRow, b: PersonRow) => a.name.localeCompare(b.name);
-    if (chip === "missing") return searched.filter((r) => r.missing.length > 0).sort(by);
+    if (chip === "missing") return searched.filter((r) => r.missing.length > 0 && !r.left).sort(by);
     if (chip === "wfa") return searched.filter((r) => r.wfaOver).sort(by);
     if (chip === "exempt") return searched.filter((r) => !!r.person?.wfo_exempt).sort(by);
     return [...searched].sort(by);
@@ -58,7 +58,7 @@ export default function PeoplePage() {
   const total = showingExited ? exited.length : list.length;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const from = page * PAGE_SIZE;
-  const periodName = scope.period.key === "all" ? "Whole period summary" : `${format(parseISO(scope.period.from), "MMMM yyyy")} summary`;
+  const periodName = scope.period.key === "all" ? "Whole period summary" : /^\d{4}-\d\d$/.test(scope.period.key) ? `${format(parseISO(scope.period.from), "MMMM yyyy")} summary` : `${scope.period.label} summary`;
 
   return (
     <>
@@ -68,8 +68,8 @@ export default function PeoplePage() {
         <SearchInput label="Search people" placeholder="Search name, email or employee ID" value={query} onChange={setQuery} />
         <Select label="Department" value={route.dept} onChange={(v) => setFilter({ dept: v })}
           options={[{ value: ALL, label: "All departments" }, ...scope.depts.map((d) => ({ value: d, label: d }))]} />
-        <Select label="Site" value={route.site} onChange={(v) => setFilter({ site: v })}
-          options={[{ value: ALL, label: "All sites" }, ...scope.sites.map((s) => ({ value: s, label: s }))]} />
+        <Select label="Location" value={route.site} onChange={(v) => setFilter({ site: v })}
+          options={[{ value: ALL, label: "All locations" }, ...scope.sites.map((s) => ({ value: s, label: s }))]} />
       </div>
 
       <ChipTabs<Chip> label="Filter people" value={chip} onChange={setChip} items={[

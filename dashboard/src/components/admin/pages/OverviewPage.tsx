@@ -48,7 +48,7 @@ export default function OverviewPage() {
   ].filter((t) => t.n > 0);
 
   const total = SEGMENTS.reduce((n, s) => n + agg.mix[s.id], 0);
-  const monthName = period.key === "all" ? "Policy score" : `${format(parseISO(period.from), "MMMM")} policy score`;
+  const monthName = /^\d{4}-\d\d$/.test(period.key) ? `${format(parseISO(period.from), "MMMM")} policy score` : "Policy score";
 
   return (
     <>

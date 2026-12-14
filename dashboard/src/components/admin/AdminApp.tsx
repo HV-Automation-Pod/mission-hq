@@ -22,6 +22,7 @@ import AnalyticsPage from "./pages/AnalyticsPage";
 import AttentionPage from "./pages/AttentionPage";
 import AdministrationPage from "./pages/AdministrationPage";
 import CorrectionDialog from "./dialogs/CorrectionDialog";
+import { ExportReportDialog } from "./dialogs/ExportReportDialog";
 import { GrantDialog, ManageAccessDialog } from "./dialogs/AccessDialogs";
 import { MembersDialog, RosterDialog } from "./dialogs/GroupDialogs";
 import OperationDialog from "./dialogs/OperationDialog";
@@ -166,9 +167,10 @@ export default function AdminApp({ employees, dates, viewer: viewerProp, statusO
     : dialog.type === "access" ? <ManageAccessDialog email={dialog.email} onClose={close} />
     : dialog.type === "roster" ? <RosterDialog groupKey={dialog.group} onClose={close} />
     : dialog.type === "members" ? <MembersDialog groupKey={dialog.group} onClose={close} />
+    : dialog.type === "report" ? <ExportReportDialog onClose={close} />
     : <OperationDialog initialJob={dialog.job} onClose={close} />
   );
-  const dialogLabel = dialog ? { correct: "Correct attendance", grant: "Grant admin access", access: "Manage access", roster: "Edit roster", members: "Group members", operation: "Operation" }[dialog.type] : "";
+  const dialogLabel = dialog ? { correct: "Correct attendance", grant: "Grant admin access", access: "Manage access", roster: "Edit roster", members: "Group members", operation: "Operation", report: "Attendance report" }[dialog.type] : "";
 
   return (
     <AdminProvider value={ctx}>

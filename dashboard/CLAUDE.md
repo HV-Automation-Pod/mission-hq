@@ -10,9 +10,10 @@ not optional. The project ref is not written down here because this repo is
 public; `supabase link` reads it from `supabase/.temp/`, and `vercel env pull`
 has it too.
 
-1. **`supabase/migrations/`** — the schema. 44 migrations.
-2. **`supabase/functions/`** — 9 Edge Functions. Eight are scheduled by pg_cron;
-   `mission-hq` is the Slack webhook.
+1. **`supabase/migrations/`** — the schema. 54 migrations (numbered up to 55; there is no 47).
+2. **`supabase/functions/`** — 12 Edge Functions. Eight are scheduled by pg_cron;
+   `mission-hq` is the Slack webhook; `mission-hq-access`, `mission-hq-answer-sync`,
+   `mission-hq-report` and `mission-hq-alert` are called by the dashboard.
 3. **`dashboard/`** — Next.js 16 dashboard (TypeScript, Tailwind, Recharts),
    with authentication and an admin surface.
 
@@ -80,7 +81,7 @@ that predate the system running now.
 
 ### The migration ledger
 
-`supabase/migrations/` is numbered `01`..`44` and **all of it is applied**. The
+`supabase/migrations/` is numbered `01`..`55` (there is no `47`) and **all of it is applied**. The
 schema is the sum of those files, so:
 
 - **Never edit an applied migration.** Add a new one. The file is the record of
@@ -111,6 +112,9 @@ schema is the sum of those files, so:
 | `mission-hq-directory` | 08:30 — deactivated Slack accounts, and the Managers roster from its channel |
 | `mission-hq-summary` | 10:10 daily, acts only on the 1st and the 16th |
 | `mission-hq-access` | DMs somebody that they have been granted dashboard access |
+| `mission-hq-answer-sync` | Called by the dashboard after an answer or correction is saved: pushes that day to Zoho, rewrites the Slack message if one was sent, and sets the Slack status |
+| `mission-hq-report` | DMs the signed-in admin an attendance report (everyone, or one per HRBP) as forwardable Slack messages. The recipient comes from the session, never the request |
+| `mission-hq-alert` | Lets the dashboard raise an alert in the admin alerts channel when a function it called could not report its own failure |
 
 `_shared/` holds the four things every function needs: `pg.ts` (PostgREST
 against the `mission-hq` schema), `auth.ts` (`denyUnlessScheduler`), `slack.ts`

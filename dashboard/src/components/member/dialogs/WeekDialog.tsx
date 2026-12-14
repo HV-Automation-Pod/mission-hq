@@ -36,7 +36,7 @@ export function WeekDialog({ weekStart, statuses, allowance, today, onClose }: {
           <h2 className="text-[17px] font-semibold">Week of {format(start, "d MMM")}</h2>
           <div className="text-[30px] font-semibold leading-tight" style={{ color: pctColor(s.pct) }}>{s.pct === null ? "No score" : `${s.pct}%`}</div>
         </div>
-        <Tooltip label="Close" shortcut="Esc" side="bottom"><button onClick={onClose} aria-label="Close" className={`p-1.5 -mr-1.5 rounded-lg hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.muted }}><X size={17} /></button></Tooltip>
+        <Tooltip label="Close" shortcut="Esc" side="bottom" align="end"><button onClick={onClose} aria-label="Close" className={`p-1.5 -mr-1.5 rounded-lg hover:bg-[#EEF3F1] ${focusRing}`} style={{ color: C.muted }}><X size={17} /></button></Tooltip>
       </div>
       <div className="grid grid-cols-5 gap-2 mb-4">
         {days.map((d) => {
