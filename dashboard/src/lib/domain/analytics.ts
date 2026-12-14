@@ -55,9 +55,31 @@ export function periodsFor(dates: string[], today: string): Period[] {
   return out;
 }
 
+/**
+ * A range the admin picked on the calendar rather than a ready-made month.
+ * It travels in the address as `from_to`, so a copied link opens the same view.
+ */
+const CUSTOM_PERIOD = /^(\d{4}-\d\d-\d\d)_(\d{4}-\d\d-\d\d)$/;
+export const customPeriodKey = (from: string, to: string) => (from <= to ? `${from}_${to}` : `${to}_${from}`);
+export const isCustomPeriod = (key: string) => CUSTOM_PERIOD.test(key);
+
+/** The period a key names: a listed one, or a custom range (ends swapped and clamped to today). Null when it names neither. */
+export function resolvePeriod(periods: Period[], key: string, today: string): Period | null {
+  const listed = periods.find((p) => p.key === key);
+  if (listed) return listed;
+  const m = CUSTOM_PERIOD.exec(key);
+  if (!m) return null;
+  const from = m[1] < m[2] ? m[1] : m[2];
+  let to = m[1] < m[2] ? m[2] : m[1];
+  if (to > today) to = today;
+  if (from > to) return null;
+  return { key: customPeriodKey(from, to), label: rangeLabel(from, to), from, to };
+}
+
 /** "1–23 Oct 2026", or "27 Jul – 23 Oct 2026" across months. */
 export function rangeLabel(from: string, to: string): string {
   const a = parseISO(from), b = parseISO(to);
+  if (from === to) return format(a, "d MMM yyyy");
   if (format(a, "yyyy-MM") === format(b, "yyyy-MM")) return `${format(a, "d")}–${format(b, "d MMM yyyy")}`;
   return `${format(a, "d MMM")} – ${format(b, "d MMM yyyy")}`;
 }

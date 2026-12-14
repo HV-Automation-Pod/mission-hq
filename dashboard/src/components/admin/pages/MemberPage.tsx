@@ -12,7 +12,7 @@ import { fmtDays, isRealWeek, scorePeriod } from "@/lib/domain/policy";
 import { calculateWeeklyCompliance } from "@/lib/domain/scoring";
 import { countedDates, istStamp, siteOf, sourceLabel, wfaOf, weekEffect } from "@/lib/domain/analytics";
 import type { AttendanceRecord } from "@/lib/domain/access-types";
-import { useAdmin } from "../context";
+import { goBackOr, readCameFrom, useAdmin } from "../context";
 import AdminCalendar from "../AdminCalendar";
 import { EmptyState, Kpi, PageHeading } from "../ui";
 
@@ -76,7 +76,7 @@ export default function MemberPage() {
   if (!employee || !stats) {
     return (
       <>
-        <button onClick={() => go({ page: "people" })} className="mb-6 inline-flex items-center gap-2 text-[13px] font-medium" style={{ color: C.primary }}><ChevronLeft size={15} /> All people</button>
+        <button onClick={() => goBackOr(() => go({ page: "people" }))} className="mb-6 inline-flex items-center gap-2 text-[13px] font-medium cursor-pointer" style={{ color: C.primary }}><ChevronLeft size={15} /> {readCameFrom()?.label ?? "All people"}</button>
         <EmptyState title={person ? `${person.full_name ?? email} has no attendance on file` : "We could not find that person"}
           body={person?.exited_at ? "They have left, so they are no longer prompted or counted." : "Their record may have been removed, or the link may be out of date."}
           action={<Button variant="outline" onClick={() => go({ page: "people" })}>Back to people</Button>} />
@@ -96,7 +96,7 @@ export default function MemberPage() {
 
   return (
     <>
-      <button onClick={() => go({ page: "people" })} className="mb-6 inline-flex items-center gap-2 text-[13px] font-medium" style={{ color: C.primary }}><ChevronLeft size={15} /> All people</button>
+      <button onClick={() => goBackOr(() => go({ page: "people" }))} className="mb-6 inline-flex items-center gap-2 text-[13px] font-medium cursor-pointer" style={{ color: C.primary }}><ChevronLeft size={15} /> {readCameFrom()?.label ?? "All people"}</button>
       <PageHeading title={name}
         sub={`${employee.department || "No department"} · ${siteOf(person)} · ${email} · ${person?.exited_at ? "Exited" : "Active employee"}`} />
 

@@ -142,7 +142,7 @@ export function AdminShell({
             <div className="flex items-center gap-3 text-[12px] flex-shrink-0" style={{ color: C.muted }}>
               {updated ? <span>{updated}</span> : null}
               {onRefresh && (
-                <Tooltip label="Refresh data" side="bottom">
+                <Tooltip label="Refresh data" side="bottom" align="end">
                   <button onClick={onRefresh} disabled={refreshing} aria-label="Refresh data" className={`p-1.5 rounded-lg hover:bg-[#EEF3F1] disabled:opacity-60 ${focusRing}`}>
                     <RefreshCw size={14} className={refreshing && !reduce ? "animate-spin" : ""} />
                   </button>

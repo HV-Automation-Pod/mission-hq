@@ -90,7 +90,35 @@ function readRoute(): Route {
   };
 }
 
-function writeRoute(r: Route, mode: "push" | "replace") {
+/**
+ * Where an in-app move came from. `go` stores it in the history entry it pushes,
+ * so a screen reached from Needs attention can offer "Back to Needs attention"
+ * and `history.back()` returns to it with its filters, which live in the URL.
+ * Nothing is stored for a link opened cold: there is no previous screen of ours.
+ */
+type CameFrom = { page: AdminPage; member: string | null; settings: boolean };
+const FROM_LABEL: Partial<Record<AdminPage, string>> = {
+  overview: "Overview", people: "All people", teams: "Teams & departments", analytics: "Analytics", attention: "Needs attention", administration: "Administration",
+};
+
+/**
+ * The list-like screen this one was opened from, or null. A previous screen that
+ * is itself a person's page (their settings, another record) is not offered:
+ * going Back to a form somebody just saved would be a trap.
+ */
+export function readCameFrom(): { label: string } | null {
+  if (typeof window === "undefined") return null;
+  const from = (window.history.state as { mhqFrom?: CameFrom } | null)?.mhqFrom;
+  if (!from || from.member || from.settings) return null;
+  return { label: from.page === "people" ? "All people" : `Back to ${FROM_LABEL[from.page] ?? "previous page"}` };
+}
+
+/** Back to where this was opened from; `fallback` when it was opened cold. */
+export function goBackOr(fallback: () => void) {
+  if (readCameFrom()) window.history.back(); else fallback();
+}
+
+function writeRoute(r: Route, mode: "push" | "replace", prev?: Route) {
   const q = new URLSearchParams(window.location.search);
   // The member view's `view` is cleared: this is the workspace now. Its `page`
   // is the same name as ours, with different values, and is overwritten below.
@@ -112,7 +140,13 @@ function writeRoute(r: Route, mode: "push" | "replace") {
   const qs = q.toString();
   const url = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
   if (url === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
-  if (mode === "push") window.history.pushState(null, "", url); else window.history.replaceState(null, "", url);
+  if (mode === "push") {
+    const mhqFrom: CameFrom | null = prev ? { page: prev.page, member: prev.member, settings: prev.settings } : null;
+    window.history.pushState(mhqFrom ? { mhqFrom } : null, "", url);
+  } else {
+    // Keep what the entry already knows (where it came from) when a filter changes it in place.
+    window.history.replaceState(window.history.state, "", url);
+  }
 }
 
 // ─── Dialogs ────────────────────────────────────────────────
@@ -124,6 +158,7 @@ export type DialogState =
   | { type: "roster"; group: string }
   | { type: "members"; group: string }
   | { type: "operation"; job?: string }
+  | { type: "report" }
   | null;
 
 // ─── The context ────────────────────────────────────────────
@@ -175,9 +210,10 @@ export function useRouteState() {
   // writing the URL inside one updates the Router while AdminApp renders.
   const current = useRef(route);
   const commit = useCallback((next: Route, mode: "push" | "replace") => {
+    const prev = current.current;
     current.current = next;
     setRoute(next);
-    writeRoute(next, mode);
+    writeRoute(next, mode, prev);
   }, []);
 
   useEffect(() => {

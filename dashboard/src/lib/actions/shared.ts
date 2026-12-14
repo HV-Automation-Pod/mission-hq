@@ -93,6 +93,29 @@ export async function invokeToken(): Promise<string> {
 }
 
 /**
+ * Raise an alert in the admin alerts channel.
+ *
+ * The dashboard holds no Slack tokens, so it asks `mission-hq-alert` to post.
+ * For the cases a function could not report itself: it was not deployed, it
+ * timed out, the token was refused. NEVER THROWS: an alert that fails must not
+ * replace the error the person is already being shown.
+ */
+export async function alertAdmins(title: string, detail: string, source: string) {
+  try {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (!url) return;
+    await fetch(`${url}/functions/v1/mission-hq-alert`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await invokeToken()}`, "content-type": "application/json" },
+      body: JSON.stringify({ title, detail, source }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (error) {
+    console.error("could not raise an alert", error);
+  }
+}
+
+/**
  * Tell the rest of the system an answer or correction was saved from the dashboard.
  *
  * The Zoho credentials and the Slack tokens are secrets of the Supabase

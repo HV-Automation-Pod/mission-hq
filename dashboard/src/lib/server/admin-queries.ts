@@ -1,5 +1,5 @@
 import "server-only";
-import { requireDb } from "@/lib/server/db";
+import { publicDb, requireDb } from "@/lib/server/db";
 
 export type Admin = { email: string; can_edit: boolean; can_manage_access: boolean; note: string | null; added_by: string | null; created_at: string };
 
@@ -132,4 +132,70 @@ export async function getSlackSyncedAt(): Promise<string | null> {
   const { data, error } = await requireDb().rpc("slack_synced_at");
   if (error) return null;
   return (data as string | null) ?? null;
+}
+
+export type ReportDirectory = {
+  /** The HRBPs, by Slack id, with a name to show. */
+  hrbps: { id: string; name: string }[];
+  /** Per person: which HRBP ids look after them. */
+  byEmail: Record<string, { hrbps: string[] }>;
+};
+
+/**
+ * Who an attendance report goes to, from what WeCare already keeps.
+ *
+ * `public.partner_rules` maps a team name (or one person, by email) to the
+ * Slack ids of their HR business partner. A person rule outranks a team rule,
+ * because it exists to override the team's default. Zoho's department is a
+ * comma-separated list, so a person in two teams has both teams' partners.
+ * Names come from `identity_links` and the Zoho mirror in `public.employees`.
+ * All read-only: MissionHQ owns none of these tables.
+ */
+export async function getReportDirectory(): Promise<ReportDirectory> {
+  if (!publicDb) throw new Error("Supabase is not configured");
+  const [rules, links, emps, mine] = await Promise.all([
+    publicDb.from("partner_rules").select("match,kind,partner_slack_ids"),
+    publicDb.from("identity_links").select("email,slack_user_id,display_name"),
+    publicDb.from("employees").select("email,name,team"),
+    // MissionHQ's own mirror keeps a person's team after WeCare drops them, so
+    // somebody missing from WeCare's table (a leaver, when the report is asked to
+    // include them) can still be placed under an HRBP.
+    requireDb().from("employees").select("email,team"),
+  ]);
+  for (const r of [rules, links, emps, mine]) if (r.error) throw new Error(r.error.message);
+
+  const nameByEmail = new Map((emps.data ?? []).map((e) => [String(e.email).toLowerCase(), e.name as string | null]));
+  const personRule = new Map<string, string[]>();
+  const teamRule = new Map<string, string[]>();
+  for (const r of rules.data ?? []) {
+    const key = String(r.match).trim().toLowerCase();
+    (r.kind === "person" ? personRule : teamRule).set(key, (r.partner_slack_ids as string[] | null) ?? []);
+  }
+
+  const hrbpIds = new Set<string>();
+  for (const ids of [...personRule.values(), ...teamRule.values()]) ids.forEach((i) => hrbpIds.add(i));
+  const hrbps = [...hrbpIds].map((id) => {
+    const link = (links.data ?? []).find((l) => l.slack_user_id === id);
+    const email = link?.email ? String(link.email).toLowerCase() : null;
+    return { id, name: (email && nameByEmail.get(email)) || link?.display_name || email || id };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+
+  const byEmail: ReportDirectory["byEmail"] = {};
+  const partnersOf = (email: string, team: string | null | undefined) => {
+    const direct = personRule.get(email);
+    const ids = new Set<string>();
+    if (direct?.length) direct.forEach((i) => ids.add(i));
+    else for (const t of String(team ?? "").split(",")) teamRule.get(t.trim().toLowerCase())?.forEach((i) => ids.add(i));
+    return ids;
+  };
+  for (const m of mine.data ?? []) {
+    const email = String(m.email).toLowerCase();
+    byEmail[email] = { hrbps: [...partnersOf(email, m.team as string | null)] };
+  }
+  for (const e of emps.data ?? []) {
+    const email = String(e.email).toLowerCase();
+    const ids = partnersOf(email, e.team as string | null);
+    byEmail[email] = { hrbps: [...ids] };
+  }
+  return { hrbps, byEmail };
 }
