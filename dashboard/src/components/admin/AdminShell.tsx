@@ -47,7 +47,6 @@ function NavItem({ id, label, Icon, active, onGo }: {
       {active && (
         <span className="absolute inset-0 rounded-xl" style={{ background: C.selected }} />
       )}
-      {active && <span className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r" style={{ background: C.primary }} />}
       <Icon size={18} className="relative flex-shrink-0" />
       <span className="relative flex-1 min-w-0 text-left whitespace-nowrap truncate">{label}</span>
     </button>
